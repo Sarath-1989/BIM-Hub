@@ -875,6 +875,28 @@
     weeklyChart.innerHTML = `<div class="week-chart">${dayValues.map((item) => `<div class="week-chart-day"><strong>${esc(new Intl.DateTimeFormat("en", { weekday: "short", timeZone: "UTC" }).format(toUtcDate(item.day)))}</strong><div class="week-chart-track"><span style="height:${Math.max(item.minutes ? 8 : 0, Math.round((item.minutes / maximum) * 100))}%" title="${esc(formatMinutes(item.minutes))}"></span></div><small>${esc(formatMinutes(item.minutes))}</small></div>`).join("")}</div><p class="chart-caption">Monday to ${esc(today)}${projectCode ? " · filtered project" : " · all current projects"}</p>`;
   }
 
+  function renderStaffPersonalCharts() {
+    const section = byId("staff-personal-charts");
+    const weeklyChart = byId("staff-weekly-hours-chart");
+    const taskChart = byId("staff-task-chart");
+    if (!section || !weeklyChart || !taskChart) return;
+    section.classList.toggle("hidden", isAdmin());
+    if (isAdmin()) return;
+    const today = dubaiDate();
+    const email = accountEmail().toLowerCase();
+    const weekStart = toUtcDate(mondayOfWeek(today));
+    const days = Array.from({ length: 5 }, (_, index) => { const date = new Date(weekStart); date.setUTCDate(date.getUTCDate() + index); return dateKey(date); }).filter((day) => day <= today);
+    const ownLogs = state.workLogs.filter((entry) => String(entry.EmployeeEmail || "").toLowerCase() === email);
+    const dayValues = days.map((day) => ({ day, minutes: workLogTotalMinutes(ownLogs.filter((entry) => entry.WorkDate === day)) }));
+    const maximum = Math.max(1, ...dayValues.map((item) => item.minutes));
+    weeklyChart.innerHTML = `<div class="week-chart">${dayValues.map((item) => `<div class="week-chart-day"><strong>${esc(new Intl.DateTimeFormat("en", { weekday: "short", timeZone: "UTC" }).format(toUtcDate(item.day)))}</strong><div class="week-chart-track"><span style="height:${Math.max(item.minutes ? 8 : 0, Math.round((item.minutes / maximum) * 100))}%" title="${esc(formatMinutes(item.minutes))}"></span></div><small>${esc(formatMinutes(item.minutes))}</small></div>`).join("")}</div><p class="chart-caption">Your time from Monday to ${esc(today)}</p>`;
+    const ownTasks = visibleTasks().filter((task) => String(task.AssigneeEmail || "").toLowerCase() === email);
+    const completed = ownTasks.filter((task) => ["Completed", "Approved"].includes(task.Status)).length;
+    const pending = ownTasks.length - completed;
+    const total = completed + pending;
+    taskChart.innerHTML = total ? `<div class="status-chart"><div class="status-donut" style="background:conic-gradient(#16866b 0 ${(completed / total) * 100}%, #d7b049 ${(completed / total) * 100}% 100%)"><span><strong>${total}</strong>my tasks</span></div><div class="status-legend"><span><i style="background:#16866b"></i>Completed <b>${completed}</b></span><span><i style="background:#d7b049"></i>Pending <b>${pending}</b></span></div></div>` : `<p class="muted">No tasks are assigned to you yet.</p>`;
+  }
+
   function renderAdminMonitor() {
     const staffDashboard = byId("staff-dashboard-content");
     const monitor = byId("admin-monitor");
@@ -1216,7 +1238,7 @@
 
   function renderAll() {
     byId("today-label").textContent = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Dubai", weekday: "long", year: "numeric", month: "long", day: "numeric" }).format(new Date());
-    setProfileUI(); renderMetrics(); renderWorkForm(); renderRecentWork(); renderAdminMonitor(); renderTaskFilters(); renderTasks(); renderManagers(); renderSetup();
+    setProfileUI(); renderMetrics(); renderWorkForm(); renderRecentWork(); renderStaffPersonalCharts(); renderAdminMonitor(); renderTaskFilters(); renderTasks(); renderManagers(); renderSetup();
   }
   function showView(name) {
     document.querySelectorAll(".page-view").forEach((view) => view.classList.toggle("hidden", view.id !== `${name}-view`));
