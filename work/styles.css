@@ -75,7 +75,14 @@ body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.5 "DM Sans",s
 .form-grid label{display:grid;gap:6px;font-size:.8rem;font-weight:700;color:#40514c}
 .form-grid input,.form-grid select,.form-grid textarea{font:400 .9rem "DM Sans",sans-serif;border:1px solid #cedbd4;border-radius:8px;padding:10px;background:#fff;color:var(--ink);min-width:0}
 .form-grid input:focus,.form-grid select:focus,.form-grid textarea:focus{outline:2px solid #bce9db;border-color:var(--blue)}
+.field-help{color:var(--muted);font-size:.73rem;font-weight:400;line-height:1.35}
 .full-width{grid-column:1/-1}
+.task-template-bar{display:flex;align-items:end;gap:10px;padding:12px;margin:0 0 16px;border:1px solid #dce9e3;border-radius:10px;background:#f5fbf8}
+.task-template-bar label{display:grid;gap:5px;flex:1;color:#40514c;font-size:.78rem;font-weight:700}
+.task-template-bar select{font:400 .9rem "DM Sans",sans-serif;border:1px solid #cedbd4;border-radius:8px;padding:10px;background:#fff;color:var(--ink)}
+.bulk-import-card{margin:18px 0}
+.bulk-import-card input[type="file"]{max-width:100%;font:400 .85rem "DM Sans",sans-serif;color:var(--muted)}
+.project-link{display:block;margin:0 0 5px}
 .work-entry-help{margin:4px 0 0}
 .employee-role-help{margin:-3px 0 0;color:var(--muted);font-size:.78rem;line-height:1.45}
 .form-actions{display:flex!important;align-items:center;justify-content:space-between;gap:12px;margin-top:2px}
@@ -141,6 +148,7 @@ body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.5 "DM Sans",s
 .content{padding:20px 12px}
 .form-grid{grid-template-columns:1fr}
 .form-grid input,.form-grid select,.form-grid textarea{font-size:16px}
+.task-template-bar{display:grid;align-items:stretch}.task-template-bar .button{width:100%}
 .task-actions{flex-direction:column;align-items:stretch}
 .task-actions .button{width:100%}
 .metrics{grid-template-columns:1fr 1fr}
