@@ -8,7 +8,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@600;700;800&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="./styles.css?v=20261216b" />
+    <link rel="stylesheet" href="./styles.css?v=20261216c" />
     <script src="https://cdn.jsdelivr.net/npm/@azure/msal-browser@3.14.0/lib/msal-browser.min.js"></script>
   </head>
   <body>
@@ -109,6 +109,11 @@
                 </label><button id="export-weekly-report" class="button button-quiet" type="button">Weekly report (Excel)</button><button id="export-portal-data" class="button button-quiet" type="button">Export portal data</button></div>
               </section>
               <div id="admin-monitor-summary" class="admin-monitor-summary"></div>
+              <section class="admin-charts" aria-label="Dashboard charts">
+                <article class="card chart-card"><div class="card-heading"><div><p class="eyebrow">WORKLOAD</p><h2>Planned vs actual hours</h2></div></div><div id="project-hours-chart" class="chart-content"></div></article>
+                <article class="card chart-card"><div class="card-heading"><div><p class="eyebrow">TASK HEALTH</p><h2>Task status</h2></div></div><div id="task-status-chart" class="chart-content"></div></article>
+                <article class="card chart-card"><div class="card-heading"><div><p class="eyebrow">WEEKLY OUTPUT</p><h2>Team hours this week</h2></div></div><div id="weekly-hours-chart" class="chart-content"></div></article>
+              </section>
               <section class="admin-monitor-alerts" id="admin-monitor-alerts"></section>
               <div class="admin-monitor-grid">
                 <section class="card list-card">
@@ -287,6 +292,6 @@
     </div>
 
     <script src="./config.js"></script>
-    <script src="./app.js?v=20261216b"></script>
+    <script src="./app.js?v=20261216c"></script>
   </body>
 </html>
