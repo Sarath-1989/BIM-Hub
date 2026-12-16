@@ -256,6 +256,12 @@ body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.5 "DM Sans",s
 .monitor-filter{display:grid;gap:6px;min-width:235px;color:#40514c;font-size:.8rem;font-weight:700}
 .monitor-filter select{font:400 .9rem "DM Sans",sans-serif;border:1px solid #cedbd4;border-radius:8px;padding:10px;background:#fff;color:var(--ink)}
 .admin-monitor-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.admin-charts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
+.chart-card{min-width:0}.chart-content{min-height:210px}
+.hours-chart-legend{display:flex;gap:13px;margin:0 0 12px;color:var(--muted);font-size:.74rem;font-weight:700}.hours-chart-legend span{display:flex;align-items:center;gap:5px}.hours-chart-legend i,.status-legend i{width:9px;height:9px;border-radius:50%;display:inline-block}.hours-chart-legend .planned{background:#cbd8d2}.hours-chart-legend .actual{background:#1e9e7b}
+.hours-chart{display:grid;gap:11px}.hours-chart-row{display:grid;grid-template-columns:62px minmax(70px,1fr) 76px;gap:8px;align-items:center;font-size:.73rem}.hours-chart-row>strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.hours-chart-row small{color:var(--muted);font-size:.69rem;text-align:right}.hours-chart-bars{height:18px;display:grid;gap:3px}.hours-chart-bar{min-width:0;border-radius:999px}.hours-chart-bar.planned{background:#d6e0db}.hours-chart-bar.actual{background:linear-gradient(90deg,#2ab18e,#16866b)}
+.status-chart{display:flex;align-items:center;justify-content:center;gap:20px;height:185px}.status-donut{width:142px;height:142px;border-radius:50%;display:grid;place-items:center;position:relative;flex:0 0 auto}.status-donut::before{content:"";position:absolute;width:92px;height:92px;border-radius:50%;background:#fff}.status-donut span{position:relative;z-index:1;display:grid;text-align:center;color:var(--muted);font-size:.7rem}.status-donut strong{color:var(--ink);font:800 1.55rem Manrope,sans-serif;line-height:1}.status-legend{display:grid;gap:8px;font-size:.76rem}.status-legend span{display:flex;align-items:center;gap:7px;color:var(--muted)}.status-legend b{margin-left:auto;color:var(--ink)}
+.week-chart{height:178px;display:flex;align-items:end;justify-content:space-around;gap:11px;padding:5px 5px 0;border-bottom:1px solid #dce5df}.week-chart-day{height:100%;flex:1;display:grid;grid-template-rows:auto 1fr auto;gap:7px;text-align:center;color:var(--muted);font-size:.7rem}.week-chart-day>strong{color:#40514c;font-size:.72rem}.week-chart-track{height:100%;display:flex;align-items:end;justify-content:center;background:#f2f6f4;border-radius:7px 7px 0 0;overflow:hidden}.week-chart-track span{width:100%;border-radius:7px 7px 0 0;background:linear-gradient(180deg,#44bf9f,#16866b)}.week-chart-day small{font-size:.67rem;white-space:nowrap}.chart-caption{margin:10px 0 0;color:var(--muted);font-size:.72rem}
 .monitor-stat{background:#eff8f4;border:1px solid #d8ebe3;border-radius:12px;padding:15px;display:grid;gap:3px}
 .monitor-stat strong{font:800 1.25rem Manrope,sans-serif;letter-spacing:-.04em}
 .monitor-stat span{font-size:.76rem;color:var(--muted)}
@@ -270,8 +276,8 @@ body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.5 "DM Sans",s
 .monitor-table td{min-width:130px}
 .monitor-progress{height:6px;overflow:hidden;margin:8px 0 4px;border-radius:999px;background:#e5eeea}
 .monitor-progress span{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,#29ae8c,#16866b)}
-@media(max-width:980px){.admin-monitor-grid{grid-template-columns:1fr}.admin-monitor-summary{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(max-width:620px){.admin-monitor-toolbar{display:grid;align-items:stretch}.monitor-filter{min-width:0;width:100%}.admin-monitor-summary{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.monitor-stat{padding:13px}.admin-monitor-alerts{grid-template-columns:1fr}.monitor-table{min-width:760px}}
+@media(max-width:980px){.admin-monitor-grid{grid-template-columns:1fr}.admin-monitor-summary{grid-template-columns:repeat(2,minmax(0,1fr))}.admin-charts{grid-template-columns:1fr}}
+@media(max-width:620px){.admin-monitor-toolbar{display:grid;align-items:stretch}.monitor-filter{min-width:0;width:100%}.admin-monitor-summary{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.monitor-stat{padding:13px}.admin-monitor-alerts{grid-template-columns:1fr}.monitor-table{min-width:760px}.status-chart{justify-content:flex-start;gap:14px}.status-donut{width:124px;height:124px}.status-donut::before{width:80px;height:80px}.hours-chart-row{grid-template-columns:52px minmax(55px,1fr) 68px}}
 
 /* Align the Asterwix logo and WORK SPACE lockup to one baseline. */
 .topbar-brand{align-items:flex-end}
