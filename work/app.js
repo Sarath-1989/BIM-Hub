@@ -7,6 +7,13 @@
   const CORE_FOLDERS = ["employees", "projects", "tasks"];
   const TASK_STATUSES = ["Not started", "In progress", "Ready for QA/QC", "QA/QC review", "Revise & resubmit", "Ready to submit", "Submitted", "Client review", "Approved", "Blocked", "Completed"];
   const STAFF_TASK_STATUSES = ["Not started", "In progress", "Ready for QA/QC", "Revise & resubmit", "Ready to submit", "Blocked"];
+  const TASK_TEMPLATES = {
+    model: { title: "Revit model package", discipline: "Architecture (ARC)", deliverable: "Revit Model", bimStage: "LOD 300", plannedHours: 24, priority: "Medium", notes: "Create and coordinate the assigned model package. Update the task status after each review." },
+    clash: { title: "Clash coordination review", discipline: "Multi-discipline", deliverable: "Clash Coordination", bimStage: "Not applicable", plannedHours: 8, priority: "High", notes: "Review clashes, assign actions, and record the agreed coordination outcome." },
+    shop: { title: "Shop drawing package", discipline: "Architecture (ARC)", deliverable: "Shop Drawing", bimStage: "LOD 400", plannedHours: 16, priority: "Medium", notes: "Prepare the assigned shop drawing package and coordinate interfaces before submission." },
+    qaqc: { title: "QA/QC model review", discipline: "Multi-discipline", deliverable: "QA/QC Review", bimStage: "Not applicable", plannedHours: 6, priority: "High", notes: "Review the model or drawing against the agreed BIM standard and record required corrections." },
+    submission: { title: "Model submission", discipline: "Multi-discipline", deliverable: "Model Submission", bimStage: "LOD 400", plannedHours: 4, priority: "High", notes: "Complete final checks, revision details, and submission records before issue." }
+  };
   const state = { account: null, profile: null, role: "Staff", projects: [], tasks: [], workLogs: [], employees: [], issues: [], registers: [], calendar: [], missingFolders: [], bimStorage: { issues: false, registers: false, calendar: false }, inactive: false, accessDenied: false };
   const byId = (id) => document.getElementById(id);
   let editingEmployeeEmail = "";
@@ -25,6 +32,11 @@
     try { const url = new URL(String(value)); return ["https:", "http:"].includes(url.protocol) ? url.href : ""; }
     catch { return ""; }
   };
+  const projectLinks = (value = "") => String(value).split(/\r?\n/).map((line) => {
+    const [label, ...parts] = line.split("|");
+    const url = safeLink(parts.join("|").trim() || label.trim());
+    return url ? { label: (parts.length ? label : "Project link").trim() || "Project link", url } : null;
+  }).filter(Boolean);
   const emailKey = (email) => `employee-${btoa(unescape(encodeURIComponent(email.toLowerCase()))).replace(/[+/=]/g, "-")}`;
   const recordId = (prefix) => `${prefix}-${crypto.randomUUID()}`;
   let msalInstance;
@@ -860,6 +872,11 @@
     const currentMonth = monthlyRows[0] || { actualMinutes: 0, normalSchedule: { normalMinutes: 0 }, entryCount: 0, contributors: new Set() };
     const plannedMinutes = projectData.reduce((total, item) => total + item.plannedMinutes, 0);
     const overdueTasks = projectData.flatMap((item) => item.overdueTasks);
+    const dueSoonTasks = projectData.flatMap((item) => item.tasks).filter((task) => {
+      if (!task.EndDate || task.Status === "Completed") return false;
+      const limit = new Date(`${today}T00:00:00Z`); limit.setUTCDate(limit.getUTCDate() + 3);
+      return task.EndDate >= today && task.EndDate <= limit.toISOString().slice(0, 10);
+    });
     const blockedTasks = projectData.flatMap((item) => item.blockedTasks);
     const missingCoordinator = projectData.filter((item) => !coordinatorEmailFor(item.project));
     const noDailyLogRows = teamRows.filter((row) => row.noDailyLog);
@@ -867,6 +884,7 @@
     byId("admin-monitor-summary").innerHTML = [[formatMinutes(todayMinutes), "Workmanship logged today"], [formatMinutes(weekMinutes), "Workmanship logged this week"], [formatMinutes(currentMonth.actualMinutes), "Workmanship logged this month"], [plannedMinutes ? formatMinutes(plannedMinutes) : "Not set", "Planned task hours"], [String(overdueTasks.length), "Overdue BIM tasks"]].map(([value, label]) => `<div class="monitor-stat"><strong>${esc(value)}</strong><span>${esc(label)}</span></div>`).join("");
     const alerts = [
       overdueTasks.length ? { kind: "risk", title: `${overdueTasks.length} overdue task${overdueTasks.length === 1 ? "" : "s"}`, text: "Check task dates, assignees, and recovery action." } : null,
+      dueSoonTasks.length ? { kind: "notice", title: `${dueSoonTasks.length} task${dueSoonTasks.length === 1 ? " is" : "s are"} due within 3 days`, text: "Confirm the planned hours, assignee, and delivery status before the due date." } : null,
       blockedTasks.length ? { kind: "risk", title: `${blockedTasks.length} blocked task${blockedTasks.length === 1 ? "" : "s"}`, text: "Review the blocker, issue owner, and next coordination action." } : null,
       missingCoordinator.length ? { kind: "risk", title: `${missingCoordinator.length} project${missingCoordinator.length === 1 ? "" : "s"} without a Coordinator`, text: "Assign a Coordinator before task delegation." } : null,
       noDailyLogRows.length ? { kind: "notice", title: `${noDailyLogRows.length} team member${noDailyLogRows.length === 1 ? "" : "s"} with no log today`, text: "They have open tasks but no daily work entry yet." } : null,
@@ -931,6 +949,7 @@
     const project = byId("task-filter-project").value;
     const discipline = byId("task-filter-discipline").value;
     const status = byId("task-filter-status").value;
+    const priority = byId("task-filter-priority").value;
     const assignee = byId("task-filter-assignee").value.toLowerCase();
     const due = byId("task-filter-due").value;
     const search = (byId("task-filter-search")?.value || "").trim().toLowerCase();
@@ -941,6 +960,7 @@
       if (project && projectCodeKey(task.ProjectCode) !== projectCodeKey(project)) return false;
       if (discipline && task.Discipline !== discipline) return false;
       if (status && (task.Status || "Not started") !== status) return false;
+      if (priority && (task.Priority || "Medium") !== priority) return false;
       if (assignee && (task.AssigneeEmail || "").toLowerCase() !== assignee) return false;
       if (search && ![task.Title, task.ProjectCode, task.AssigneeEmail, task.ModelDrawingNo, task.Notes, task.Deliverable, task.Discipline].join(" ").toLowerCase().includes(search)) return false;
       if (showingActive && due === "overdue" && !(task.EndDate && task.EndDate < today && task.Status !== "Completed")) return false;
@@ -997,7 +1017,7 @@
     const noProjectMessage = isAdmin()
       ? "No projects created yet. Archived projects and their records are retained."
       : "No projects are assigned to your account yet. Existing project records are retained; ask an Admin to assign or update the Coordinator."; 
-    byId("projects-list").innerHTML = projectRows.length ? `<p class="table-scroll-hint">Swipe left or right to see all columns</p><table class="data-table"><thead><tr><th>Code</th><th>Project</th><th>Coordinator</th><th>Client</th><th>Status</th><th>Target</th>${projectActions}</tr></thead><tbody>${projectRows.map((project) => `<tr><td>${esc(project.ProjectCode)}</td><td>${esc(project.Title)}</td><td>${esc(project.CoordinatorName || project.CoordinatorEmail || project.AssignedCoordinatorEmail || "Unassigned — Admin action required")}</td><td>${esc(project.Client || "—")}</td><td>${esc(project.Status || "—")}</td><td>${esc(project.TargetDate || "—")}</td>${isAdmin() ? `<td><div class="table-actions">${project.TerminatedAt ? `<span class="muted" title="${esc(project.TerminationReason || "")}">Terminated</span>` : project.id ? `<button class="button button-quiet" type="button" data-edit-project="${esc(project.id)}">Edit</button>${project.Status !== "Archived" ? `<button class="button button-quiet" type="button" data-archive-project="${esc(project.id)}">Archive</button>` : ""}<button class="button button-danger" type="button" data-terminate-project="${esc(project.id)}">Terminate &amp; archive</button>` : ""}</div></td>` : ""}</tr>`).join("")}</tbody></table>` : `<p class="muted">${noProjectMessage}</p>`;
+    byId("projects-list").innerHTML = projectRows.length ? `<p class="table-scroll-hint">Swipe left or right to see all columns</p><table class="data-table"><thead><tr><th>Code</th><th>Project</th><th>Coordinator</th><th>Client</th><th>Links</th><th>Status</th><th>Target</th>${projectActions}</tr></thead><tbody>${projectRows.map((project) => { const links = projectLinks(project.ProjectLinks); return `<tr><td>${esc(project.ProjectCode)}</td><td>${esc(project.Title)}</td><td>${esc(project.CoordinatorName || project.CoordinatorEmail || project.AssignedCoordinatorEmail || "Unassigned — Admin action required")}</td><td>${esc(project.Client || "—")}</td><td>${links.length ? links.map((link) => `<a class="record-link project-link" href="${esc(link.url)}" target="_blank" rel="noopener">${esc(link.label)}</a>`).join("") : "<span class=\"muted\">—</span>"}</td><td>${esc(project.Status || "—")}</td><td>${esc(project.TargetDate || "—")}</td>${isAdmin() ? `<td><div class="table-actions">${project.TerminatedAt ? `<span class="muted" title="${esc(project.TerminationReason || "")}">Terminated</span>` : project.id ? `<button class="button button-quiet" type="button" data-edit-project="${esc(project.id)}">Edit</button>${project.Status !== "Archived" ? `<button class="button button-quiet" type="button" data-archive-project="${esc(project.id)}">Archive</button>` : ""}<button class="button button-danger" type="button" data-terminate-project="${esc(project.id)}">Terminate &amp; archive</button>` : ""}</div></td>` : ""}</tr>`; }).join("")}</tbody></table>` : `<p class="muted">${noProjectMessage}</p>`;
     const teamActionHeader = isAdmin() ? "<th>Action</th>" : "";
     const teamTableRows = state.employees.map((employee) => `<tr><td>${esc(employee.DisplayName || "—")}</td><td>${esc(employee.Designation || "—")}</td><td>${esc(employee.Discipline || "—")}</td><td>${esc(employee.Email || "—")}</td><td>${esc(employee.Role || "Staff")}</td><td>${esc(employee.Active || "Yes")}</td>${isAdmin() ? `<td><button class="button button-quiet" type="button" data-edit-employee="${esc(employee.Email || "")}">Edit</button></td>` : ""}</tr>`).join("");
     const teamMobileCards = state.employees.map((employee) => {
@@ -1306,6 +1326,7 @@
     byId("project-coordinator").value = coordinatorEmailFor(project);
     byId("project-start-date").value = project.StartDate || project.ProjectStartDate || "";
     byId("project-target-date").value = project.TargetDate || "";
+    byId("project-links").value = project.ProjectLinks || "";
     byId("project-status").value = project.Status || "Active";
     byId("project-form-heading").textContent = "Update BIM project";
     byId("project-save-button").textContent = "Save project changes";
@@ -1409,6 +1430,7 @@
         StartDate: startDate,
         Status: byId("project-status").value,
         TargetDate: targetDate,
+        ProjectLinks: byId("project-links").value.trim(),
         createdAt: existing?.createdAt || now,
         UpdatedBy: updatedBy,
         LastUpdateAction: action,
@@ -1440,6 +1462,19 @@
     byId("task-assignment-note").textContent = isAdmin() ? "Assign the project coordinator's package or a direct BIM task." : "You can assign tasks only within projects where you are the assigned Coordinator.";
     byId("task-save-button").textContent = "Assign task";
     byId("task-cancel-button").classList.add("hidden");
+  }
+
+  function applyTaskTemplate() {
+    const template = TASK_TEMPLATES[byId("task-template").value];
+    if (!template) return toast("Choose a BIM task template first.", "error");
+    byId("task-title").value = template.title;
+    byId("task-discipline").value = template.discipline;
+    byId("task-deliverable").value = template.deliverable;
+    byId("task-lod").value = template.bimStage;
+    byId("task-planned-hours").value = template.plannedHours;
+    byId("task-priority").value = template.priority;
+    byId("task-notes").value = template.notes;
+    toast("Template applied. Select the project, assignee, and dates before saving.", "success");
   }
 
   function beginTaskEdit(event) {
@@ -1746,6 +1781,99 @@
     toast("CSV export downloaded.", "success");
   }
 
+  function exportWeeklyReport() {
+    if (!isManager()) return;
+    const today = dubaiDate();
+    const weekStart = mondayOfWeek(today);
+    const dueLimit = toUtcDate(today); dueLimit.setUTCDate(dueLimit.getUTCDate() + 3);
+    const dueLimitDate = dateKey(dueLimit);
+    const projectCode = isAdmin() ? byId("admin-monitor-project")?.value || "" : "";
+    const projects = (isAdmin() ? state.projects : managedProjects()).filter((project) => project.Status !== "Archived" && (!projectCode || project.ProjectCode === projectCode));
+    const rows = projects.flatMap((project) => {
+      const projectTasks = state.tasks.filter((task) => !isTaskInRecycleBin(task) && task.ProjectCode === project.ProjectCode);
+      const projectLogs = uniqueWorkLogs(state.workLogs.filter((entry) => entry.ProjectCode === project.ProjectCode && entry.WorkDate >= weekStart && entry.WorkDate <= today));
+      const members = new Set([...projectTasks.map((task) => String(task.AssigneeEmail || "").toLowerCase()), ...projectLogs.map((entry) => String(entry.EmployeeEmail || "").toLowerCase())].filter(Boolean));
+      return (members.size ? [...members] : [""]).map((email) => {
+        const member = state.employees.find((employee) => String(employee.Email || "").toLowerCase() === email);
+        const tasks = projectTasks.filter((task) => String(task.AssigneeEmail || "").toLowerCase() === email);
+        const minutes = workLogTotalMinutes(projectLogs.filter((entry) => String(entry.EmployeeEmail || "").toLowerCase() === email));
+        return { WeekStart: weekStart, WeekEnd: today, ProjectCode: project.ProjectCode, Project: project.Title, Employee: member?.DisplayName || email || "Unassigned", Email: email, LoggedHours: (minutes / 60).toFixed(2), OpenTasks: tasks.filter((task) => task.Status !== "Completed").length, CompletedTasks: tasks.filter((task) => task.Status === "Completed").length, PlannedHours: tasks.reduce((sum, task) => sum + (Number(task.PlannedHours) || 0), 0).toFixed(2), DueSoon: tasks.filter((task) => task.EndDate && task.EndDate >= today && task.EndDate <= dueLimitDate).length };
+      });
+    });
+    downloadCsv(`asterwix-weekly-report-${weekStart}-to-${today}.csv`, rows);
+    toast("Weekly report downloaded. Open the CSV in Excel.", "success");
+  }
+
+  function parseCsv(text) {
+    const rows = []; let row = []; let cell = ""; let quoted = false;
+    for (let i = 0; i < text.length; i += 1) {
+      const char = text[i];
+      if (char === '"') { if (quoted && text[i + 1] === '"') { cell += '"'; i += 1; } else quoted = !quoted; }
+      else if (char === "," && !quoted) { row.push(cell); cell = ""; }
+      else if ((char === "\n" || char === "\r") && !quoted) { if (char === "\r" && text[i + 1] === "\n") i += 1; row.push(cell); if (row.some((value) => value.trim())) rows.push(row); row = []; cell = ""; }
+      else cell += char;
+    }
+    row.push(cell); if (row.some((value) => value.trim())) rows.push(row);
+    return rows;
+  }
+
+  function normaliseCsvHeader(value) { return String(value || "").replace(/^\uFEFF/, "").toLowerCase().replace(/[^a-z0-9]/g, ""); }
+
+  function csvTaskRows(text) {
+    const rows = parseCsv(text);
+    if (rows.length < 2) throw new Error("The CSV needs a header row and at least one task row.");
+    const headers = rows[0].map(normaliseCsvHeader);
+    const aliases = { projectcode: "ProjectCode", project: "ProjectCode", title: "Title", task: "Title", assigneeemail: "AssigneeEmail", assignee: "AssigneeEmail", discipline: "Discipline", deliverable: "Deliverable", bimstage: "BIMStage", lod: "BIMStage", modeldrawingno: "ModelDrawingNo", reference: "ModelDrawingNo", revision: "Revision", plannedhours: "PlannedHours", startdate: "StartDate", enddate: "EndDate", duedate: "EndDate", priority: "Priority", status: "Status", notes: "Notes" };
+    return rows.slice(1).map((cells, index) => ({ line: index + 2, data: cells.reduce((record, value, cellIndex) => { const key = aliases[headers[cellIndex]]; if (key) record[key] = value.trim(); return record; }, {}) }));
+  }
+
+  function downloadTaskImportTemplate() {
+    downloadCsv("asterwix-task-import-template.csv", [{ ProjectCode: "AST-001", Title: "Revit model package", AssigneeEmail: "name@asterwix.com", Discipline: "Architecture (ARC)", Deliverable: "Revit Model", BIMStage: "LOD 300", ModelDrawingNo: "AWX-PRJ-ARC-M3-001", Revision: "P01", PlannedHours: "24", StartDate: "2026-12-16", EndDate: "2026-12-23", Priority: "Medium", Status: "Not started", Notes: "Scope and coordination notes" }]);
+    toast("CSV template downloaded.", "success");
+  }
+
+  async function importTasksCsv() {
+    if (!isManager()) return;
+    const input = byId("bulk-task-file");
+    const status = byId("bulk-task-import-status");
+    const file = input.files?.[0];
+    if (!file) return toast("Choose a CSV file first.", "error");
+    try {
+      const candidates = csvTaskRows(await file.text());
+      const errors = []; const records = [];
+      for (const { line, data } of candidates) {
+        const project = projectByCode(data.ProjectCode);
+        const assigneeEmail = String(data.AssigneeEmail || "").toLowerCase();
+        const assignee = state.employees.find((employee) => String(employee.Email || "").toLowerCase() === assigneeEmail && employee.Active !== "No");
+        const planned = Number(data.PlannedHours || 0);
+        if (!project || ["Completed", "Archived"].includes(project.Status)) errors.push(`Line ${line}: active ProjectCode is required.`);
+        else if (isCoordinator() && coordinatorEmailFor(project) !== accountEmail().toLowerCase()) errors.push(`Line ${line}: you do not manage project ${project.ProjectCode}.`);
+        else if (!data.Title || !assignee) errors.push(`Line ${line}: Task title and an active AssigneeEmail are required.`);
+        else if (!data.Discipline || !data.Deliverable || !data.BIMStage) errors.push(`Line ${line}: Discipline, Deliverable, and BIMStage are required.`);
+        else if (!Number.isFinite(planned) || planned < 0 || planned > 100000) errors.push(`Line ${line}: PlannedHours is invalid.`);
+        else if (data.StartDate && !/^\d{4}-\d{2}-\d{2}$/.test(data.StartDate)) errors.push(`Line ${line}: StartDate must be YYYY-MM-DD.`);
+        else if (data.EndDate && !/^\d{4}-\d{2}-\d{2}$/.test(data.EndDate)) errors.push(`Line ${line}: EndDate must be YYYY-MM-DD.`);
+        else if (data.StartDate && data.EndDate && data.EndDate < data.StartDate) errors.push(`Line ${line}: due date cannot be before start date.`);
+        else records.push({ ...data, ProjectCode: project.ProjectCode, AssigneeEmail: assigneeEmail, PlannedHours: planned || "", Priority: ["Urgent", "High", "Medium", "Low"].includes(data.Priority) ? data.Priority : "Medium", Status: TASK_STATUSES.includes(data.Status) ? data.Status : "Not started" });
+      }
+      if (errors.length) { status.textContent = `Import not started. ${errors.slice(0, 5).join(" ")}${errors.length > 5 ? ` (+${errors.length - 5} more errors)` : ""}`; return toast(`${errors.length} CSV row(s) need correction. No tasks were added.`, "error"); }
+      if (!records.length) return toast("No task rows were found in the CSV.", "error");
+      if (!window.confirm(`Import ${records.length} task${records.length === 1 ? "" : "s"}? This will create new task assignments in SharePoint.`)) return;
+      status.textContent = `Importing ${records.length} task(s)…`;
+      const by = state.profile.displayName || accountEmail(); let imported = 0; const failures = [];
+      for (const record of records) {
+        try {
+          const id = recordId("task"); const now = new Date().toISOString();
+          await saveRecord("tasks", id, { ...record, createdAt: now, UpdatedBy: by, LastUpdateAction: "Imported from CSV", UpdateHistory: [{ at: now, by, action: "Imported from CSV", status: record.Status }] });
+          await inviteToItem(filePath("tasks", id), record.AssigneeEmail, "write"); imported += 1;
+        } catch (error) { failures.push(error.message || "Unknown error"); }
+      }
+      await refreshData("CSV task import completed");
+      status.textContent = failures.length ? `${imported} task(s) imported; ${failures.length} could not be imported.` : `${imported} task(s) imported successfully.`;
+      toast(failures.length ? `${imported} tasks imported; ${failures.length} failed.` : `${imported} tasks imported successfully.`, failures.length ? "error" : "success");
+    } catch (error) { status.textContent = error.message || "Could not read the CSV file."; toast(error.message || "Could not import the CSV.", "error"); }
+  }
+
   async function submitIssue(event) {
     event.preventDefault();
     if (!isManager()) return;
@@ -1803,6 +1931,9 @@
     byId("project-cancel-button").addEventListener("click", resetProjectForm);
     byId("task-form").addEventListener("submit", submitTask);
     byId("task-cancel-button").addEventListener("click", resetTaskForm);
+    byId("apply-task-template").addEventListener("click", applyTaskTemplate);
+    byId("download-task-template").addEventListener("click", downloadTaskImportTemplate);
+    byId("import-tasks-csv").addEventListener("click", importTasksCsv);
     byId("issue-form").addEventListener("submit", submitIssue);
     byId("issue-cancel-button").addEventListener("click", resetIssueForm);
     byId("issues-list").addEventListener("click", beginIssueEdit);
@@ -1825,6 +1956,7 @@
     byId("calendar-list").addEventListener("click", deleteCalendarEntry);
     byId("calendar-type").addEventListener("change", () => byId("calendar-employee-field").classList.toggle("hidden", byId("calendar-type").value !== "Leave"));
     byId("export-portal-data").addEventListener("click", () => exportPortalData());
+    byId("export-weekly-report").addEventListener("click", exportWeeklyReport);
     byId("export-reset-backup").addEventListener("click", () => exportPortalData("asterwix-pre-reset-backup"));
     byId("reset-confirmation").addEventListener("input", updateResetButtonState);
     byId("reset-portal-data").addEventListener("click", resetPortalWorkData);
@@ -1833,7 +1965,7 @@
     byId("work-date").addEventListener("change", () => { addingWorkBlock = false; syncWorkEntryForSelection(); });
     byId("admin-monitor-project")?.addEventListener("change", renderAdminMonitor);
     byId("task-filter-form").addEventListener("submit", (event) => event.preventDefault());
-    ["task-filter-project", "task-filter-discipline", "task-filter-status", "task-filter-assignee", "task-filter-due", "task-filter-record-state"].forEach((id) => byId(id).addEventListener("change", () => { renderTaskFilters(); renderTasks(); }));
+    ["task-filter-project", "task-filter-discipline", "task-filter-status", "task-filter-priority", "task-filter-assignee", "task-filter-due", "task-filter-record-state"].forEach((id) => byId(id).addEventListener("change", () => { renderTaskFilters(); renderTasks(); }));
     byId("task-filter-search").addEventListener("input", renderTasks);
     byId("issue-filter-search").addEventListener("input", renderIssueRegister);
     byId("register-filter-search").addEventListener("input", renderModelSheetRegister);
