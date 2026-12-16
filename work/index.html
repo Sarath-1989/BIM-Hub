@@ -7,28 +7,40 @@
     <title>Asterwix WORK SPACE</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@600;700;800&display=swap" rel="stylesheet" />    <link rel="stylesheet" href="./styles.css?v=20261002d" />
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@600;700;800&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="./styles.css?v=20261216a" />
     <script src="https://cdn.jsdelivr.net/npm/@azure/msal-browser@3.14.0/lib/msal-browser.min.js"></script>
   </head>
   <body>
     <div id="toast-region" class="toast-region" aria-live="polite"></div>
 
     <main id="sign-in-view" class="sign-in-shell">
-      <section class="sign-in-panel" aria-labelledby="portal-title">        <div class="sign-in-content">
-          <img class="brand-logo sign-in-logo" src="./assets/asterwix-logo.svg" alt="Asterwix" />          <p class="sign-in-kicker">TEAM OPERATIONS</p>          <h1 id="portal-title">WORK <span>SPACE</span></h1>          <p class="intro">Manage work, collaborate with your team, and stay aligned — all in one place.</p>          <button id="sign-in-button" class="button button-primary button-wide microsoft-sign-in" type="button">            <span class="microsoft-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+      <section class="sign-in-panel" aria-labelledby="portal-title">
+        <div class="sign-in-content">
+          <img class="brand-logo sign-in-logo" src="./assets/asterwix-logo.svg" alt="Asterwix" />
+          <p class="sign-in-kicker">TEAM OPERATIONS</p>
+          <h1 id="portal-title">WORK <span>SPACE</span></h1>
+          <p class="intro">Manage work, collaborate with your team, and stay aligned — all in one place.</p>
+          <button id="sign-in-button" class="button button-primary button-wide microsoft-sign-in" type="button">
+            <span class="microsoft-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
             <span>Sign in with Microsoft account</span><b aria-hidden="true">›</b>
-        </button>          <p id="sign-in-status" class="muted">Only approved Asterwix users can access work data.</p>
+          </button>
+          <p id="sign-in-status" class="muted">Only approved Asterwix users can access work data.</p>
         </div>
-      </section>      <aside class="sign-in-aside">
-        <div class="sign-in-aside-content">          <p class="eyebrow">TEAM WORKSPACE</p>          <h2>One record for every<br />working day.</h2>
+      </section>
+      <aside class="sign-in-aside">
+        <div class="sign-in-aside-content">
+          <p class="eyebrow">TEAM WORKSPACE</p>
+          <h2>One record for every<br />working day.</h2>
           <span class="aside-rule" aria-hidden="true"></span>
-        <ul>            <li>Projects</li>            <li>Tasks</li>            <li>Team</li>
-
-<li>Documents</li>
-        </ul>
-              
+          <ul>
+            <li>Projects</li>
+            <li>Tasks</li>
+            <li>Team</li>
+            <li>Documents</li>
+          </ul>
         </div>
-</aside>
+      </aside>
     </main>
 
     <div id="app-view" class="app-shell hidden">
@@ -68,7 +80,7 @@
             <div class="metrics" id="metrics"></div>
             <div id="staff-dashboard-content" class="content-grid">
               <section class="card work-card">
-                <div class="card-heading"><div><p class="eyebrow">DAILY WORK</p><h2 id="work-entry-heading">Log today’s BIM work</h2><p id="work-entry-help" class="muted work-entry-help">Save one entry per task per day. Select the same task and date to update it.</p></div></div>
+                <div class="card-heading"><div><p class="eyebrow">DAILY WORK</p><h2 id="work-entry-heading">Log today’s BIM work</h2><p id="work-entry-help" class="muted work-entry-help">Save work by time block. You can add more than one non-overlapping block for the same task and date.</p></div></div>
                 <form id="work-log-form" class="form-grid">
                   <label>BIM project<select id="work-project" required><option value="">Select a project</option></select></label>
                   <label>Assigned BIM task<select id="work-task" required><option value="">Select a project first</option></select></label>
@@ -76,7 +88,7 @@
                   <label>Start time<input id="work-start" type="time" required /></label>
                   <label>End time<input id="work-end" type="time" required /></label>
                   <label class="full-width">Work update<textarea id="work-note" rows="3" placeholder="What was completed or coordinated today?"></textarea></label>
-                  <div class="form-actions full-width"><span id="work-duration" class="muted">Duration: —</span><button id="work-save-button" class="button button-primary" type="submit">Save work entry</button></div>
+                  <div class="form-actions full-width"><span id="work-duration" class="muted">Duration: —</span><div class="form-action-buttons"><button id="work-add-block-button" class="button button-quiet" type="button">Add another time block</button><button id="work-save-button" class="button button-primary" type="submit">Save work entry</button></div></div>
                 </form>
               </section>
               <section class="card activity-card">
@@ -92,9 +104,9 @@
                   <h2>Team activity, programme & workmanship</h2>
                   <p class="muted">Normal schedule: Monday–Friday 8h · 2nd and 4th Saturday off · Sunday off. Workmanship is calculated from logged task time.</p>
                 </div>
-                <label class="monitor-filter">Project
+                <div class="form-action-buttons"><label class="monitor-filter">Project
                   <select id="admin-monitor-project"><option value="">All current projects</option></select>
-                </label>
+                </label><button id="export-portal-data" class="button button-quiet" type="button">Export portal data</button></div>
               </section>
               <div id="admin-monitor-summary" class="admin-monitor-summary"></div>
               <section class="admin-monitor-alerts" id="admin-monitor-alerts"></section>
@@ -126,6 +138,7 @@
           <section id="tasks-view" class="page-view hidden">
             <div class="page-heading"><div><p class="eyebrow">BIM ASSIGNMENTS</p><h1>My tasks</h1><p class="muted">Keep BIM delivery status current for your project team.</p></div></div>
             <form id="task-filter-form" class="card form-grid filter-card">
+              <label class="full-width">Search tasks<input id="task-filter-search" type="search" placeholder="Task title, project code, assignee, drawing number, or note" /></label>
               <label>Project<select id="task-filter-project"><option value="">All projects</option></select></label>
               <label>Discipline<select id="task-filter-discipline"><option value="">All disciplines</option></select></label>
               <label>Status<select id="task-filter-status"><option value="">All statuses</option></select></label>
@@ -145,7 +158,7 @@
                   <label>Project code<input id="project-code" required placeholder="AST-001" /></label>
                   <label>Project name<input id="project-name" required placeholder="Project name" /></label>
                   <label>Client<input id="project-client" placeholder="Client name" /></label>
-                  <label>Project coordinator<select id="project-coordinator" required><option value="">Select BIM Coordinator</option></select></label>
+                <label>Project coordinator<select id="project-coordinator" required><option value="">Select BIM Coordinator</option></select></label>
                   <label>Project start date<input id="project-start-date" type="date" /></label>
                   <label>Target date<input id="project-target-date" type="date" /></label>
                   <label class="full-width">Status<select id="project-status"><option>Active</option><option>On hold</option><option>Completed</option><option>Archived</option></select></label>
@@ -162,6 +175,7 @@
                   <label>BIM stage / LOD<select id="task-lod" required><option value="">Select stage / LOD</option><option>LOD 300</option><option>LOD 400</option><option>As-built (LOD 500)</option><option>Not applicable</option></select></label>
                   <label>Model / drawing no.<input id="task-reference" placeholder="e.g. AWX-PRJ-LA-M3-001" /></label>
                   <label>Revision<input id="task-revision" placeholder="e.g. P01 or Rev 00" /></label>
+                  <label>Planned hours<input id="task-planned-hours" type="number" min="0.25" step="0.25" placeholder="e.g. 24" /></label>
                   <label>Start date<input id="task-start-date" type="date" /></label>
                   <label>Due date<input id="task-end-date" type="date" /></label>
                   <label>Priority<select id="task-priority"><option>Medium</option><option>High</option><option>Low</option></select></label>
@@ -177,7 +191,7 @@
           <section id="issues-view" class="page-view hidden manager-only">
             <div class="page-heading"><div><p class="eyebrow">BIM COORDINATION</p><h1>Clash &amp; issue register</h1><p class="muted">Record clashes, RFIs, QA findings, and coordination actions in one project register.</p></div></div>
             <div class="content-grid manager-grid">
-              <section class="card"><div class="card-heading"><h2>Log BIM issue</h2></div>
+              <section class="card"><div class="card-heading"><h2 id="issue-form-heading">Log BIM issue</h2></div>
                 <form id="issue-form" class="form-grid">
                   <label>Project<select id="issue-project" required><option value="">Select project</option></select></label>
                   <label>Issue type<select id="issue-type"><option>Clash / coordination</option><option>RFI</option><option>QA/QC finding</option><option>Design change</option><option>Site feedback</option><option>Information required</option></select></label>
@@ -185,21 +199,22 @@
                   <label>Responsible person<select id="issue-owner"><option value="">Select responsible person</option></select></label>
                   <label class="full-width">Issue title<input id="issue-title" required placeholder="Describe the clash, query, or BIM coordination action" /></label>
                   <label>Model / drawing reference<input id="issue-reference" placeholder="e.g. AWX-PRJ-MEP-M3-001 · Rev P02" /></label>
+                  <label>Revizto / ACC link<input id="issue-link" type="url" placeholder="https://…" /></label>
                   <label>Due date<input id="issue-due-date" type="date" /></label>
                   <label>Priority<select id="issue-priority"><option>Medium</option><option>High</option><option>Low</option></select></label>
                   <label>Status<select id="issue-status"><option>Open</option><option>In progress</option><option>Waiting on others</option><option>Closed</option></select></label>
-                  <label class="full-width">Coordination note<textarea id="issue-notes" rows="2" placeholder="Issue location, action required, or meeting reference"></textarea></label>
-                  <div class="form-actions full-width"><button class="button button-primary" type="submit">Log BIM issue</button></div>
+                  <label class="full-width">Coordination note / close-out note<textarea id="issue-notes" rows="2" placeholder="Issue location, action required, meeting reference, or closure note"></textarea></label>
+                  <div class="form-actions full-width"><div class="form-action-buttons"><button id="issue-save-button" class="button button-primary" type="submit">Log BIM issue</button><button id="issue-cancel-button" class="button button-quiet hidden" type="button">Cancel</button></div></div>
                 </form>
               </section>
-              <section class="card list-card"><div class="card-heading"><div><p class="eyebrow">REGISTER</p><h2>Open and closed issues</h2></div></div><div id="issues-list" class="table-wrap"></div></section>
+              <section class="card list-card"><div class="card-heading"><div><p class="eyebrow">REGISTER</p><h2>Open and closed issues</h2></div><label class="inline-search">Search<input id="issue-filter-search" type="search" placeholder="Issue, reference, owner" /></label></div><div id="issues-list" class="table-wrap"></div></section>
             </div>
           </section>
 
           <section id="registers-view" class="page-view hidden manager-only">
             <div class="page-heading"><div><p class="eyebrow">BIM INFORMATION MANAGEMENT</p><h1>Model &amp; sheet register</h1><p class="muted">Track model, drawing, and sheet deliveries with revision and approval status.</p></div></div>
             <div class="content-grid manager-grid">
-              <section class="card"><div class="card-heading"><h2>Add delivery record</h2></div>
+              <section class="card"><div class="card-heading"><h2 id="register-form-heading">Add delivery record</h2></div>
                 <form id="register-form" class="form-grid">
                   <label>Record type<select id="register-type"><option>Revit model</option><option>Drawing / sheet</option><option>Drawing package</option><option>Schedule / quantity</option><option>As-built model</option><option>COBie / asset register</option></select></label>
                   <label>Project<select id="register-project" required><option value="">Select project</option></select></label>
@@ -211,11 +226,11 @@
                   <label>Status<select id="register-status"><option>WIP</option><option>For QA/QC</option><option>Submitted</option><option>Client review</option><option>Approved</option><option>Revise &amp; resubmit</option><option>Superseded</option></select></label>
                   <label>Planned submission date<input id="register-date" type="date" /></label>
                   <label class="full-width">SharePoint link (optional)<input id="register-link" type="url" placeholder="https://…" /></label>
-                  <label class="full-width">Delivery note<textarea id="register-notes" rows="2" placeholder="Submission, review, or document-control note"></textarea></label>
-                  <div class="form-actions full-width"><button class="button button-primary" type="submit">Add to register</button></div>
+                  <label class="full-width">Delivery / revision note<textarea id="register-notes" rows="2" placeholder="Submission, review, revision, or document-control note"></textarea></label>
+                  <div class="form-actions full-width"><div class="form-action-buttons"><button id="register-save-button" class="button button-primary" type="submit">Add to register</button><button id="register-cancel-button" class="button button-quiet hidden" type="button">Cancel</button></div></div>
                 </form>
               </section>
-              <section class="card list-card"><div class="card-heading"><div><p class="eyebrow">REGISTER</p><h2>Model and sheet deliveries</h2></div></div><div id="register-list" class="table-wrap"></div></section>
+              <section class="card list-card"><div class="card-heading"><div><p class="eyebrow">REGISTER</p><h2>Model and sheet deliveries</h2></div><label class="inline-search">Search<input id="register-filter-search" type="search" placeholder="Number, title, project" /></label></div><div id="register-list" class="table-wrap"></div></section>
             </div>
           </section>
 
@@ -230,6 +245,7 @@
                 <label>Primary discipline<select id="employee-discipline"><option selected>Landscape</option><option>Irrigation</option><option>Pools &amp; Water Features</option><option>Architecture (ARC)</option><option>Structure (STR)</option><option>Mechanical (MEC)</option><option>Electrical (ELE)</option><option>Plumbing (PLB)</option><option>Civil / Infrastructure</option><option>Multi-discipline</option></select></label>
                 <label>Access level<select id="employee-role"><option>Staff</option><option>Team Lead</option><option>Admin</option></select></label>
                 <label>Account status<select id="employee-active"><option>Yes</option><option>No</option></select></label>
+                <p id="employee-role-help" class="employee-role-help full-width">Choose a BIM Coordinator or BIM Team Leader and access will be set to Team Lead automatically.</p>
                 <div class="form-actions full-width"><div class="form-action-buttons"><button id="employee-save-button" class="button button-primary" type="submit">Save and create workspace</button><button id="employee-cancel-button" class="button button-quiet hidden" type="button">Cancel</button></div></div>
               </form>
             </section>
@@ -238,13 +254,24 @@
 
           <section id="setup-view" class="page-view hidden admin-only">
             <div class="page-heading"><div><p class="eyebrow">ADMIN ONLY</p><h1>SharePoint setup</h1><p class="muted">Every employee receives a separate protected work-log folder.</p></div></div>
-            <section class="card setup-card"><h2>Required storage folders</h2><ul id="setup-list" class="setup-list"></ul><div class="form-action-buttons"><button id="prepare-bim-registers" class="button button-primary" type="button">Prepare BIM registers</button><button id="refresh-setup" class="button button-quiet" type="button">Refresh storage status</button></div><p class="muted">Prepare BIM registers once to create the issue and model/sheet register folders, with Team Lead access. When an Admin adds an active employee, the portal creates that employee’s workspace and grants only the required SharePoint access.</p></section>
+            <section class="card setup-card"><h2>Required storage folders</h2><ul id="setup-list" class="setup-list"></ul><div class="form-action-buttons"><button id="prepare-bim-registers" class="button button-primary" type="button">Prepare registers & calendar</button><button id="refresh-setup" class="button button-quiet" type="button">Refresh storage status</button></div><p class="muted">Prepare once to create issue, model/sheet register, and calendar storage. When an Admin adds an active employee, the portal creates that employee’s workspace and grants only the required SharePoint access.</p></section>
+            <section class="card setup-card">
+              <div class="card-heading"><div><p class="eyebrow">CALENDAR</p><h2>Holiday & leave calendar</h2><p class="muted">Company holidays are excluded from programme working-time calculations. Leave records are visible for planning.</p></div></div>
+              <form id="calendar-form" class="form-grid">
+                <label>Date<input id="calendar-date" type="date" required /></label>
+                <label>Type<select id="calendar-type"><option value="Holiday">Company holiday</option><option value="Leave">Employee leave</option></select></label>
+                <label id="calendar-employee-field" class="hidden">Employee<select id="calendar-employee"><option value="">Select employee</option></select></label>
+                <label class="full-width">Note<input id="calendar-note" placeholder="e.g. UAE public holiday or annual leave" /></label>
+                <div class="form-actions full-width"><button class="button button-primary" type="submit">Save calendar date</button></div>
+              </form>
+              <div id="calendar-list" class="calendar-list"></div>
+            </section>
             <section class="card setup-card reset-card">
               <div class="card-heading"><div><p class="eyebrow">TASKS &amp; WORK HOURS</p><h2>Clear task assignments &amp; work hours</h2></div></div>
               <p class="muted">This clears only task assignments and employee work logs, which resets project work-hour figures. Projects, staff directory, BIM issues, model / sheet registers, access setup, folders, and portal code remain unchanged.</p>
               <label class="reset-confirmation-label">Type <strong>RESET</strong> to enable this action<input id="reset-confirmation" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="RESET" /></label>
-              <button id="reset-portal-data" class="button button-danger" type="button" disabled>Clear tasks &amp; work hours</button>
-              <p class="reset-warning">The portal will show the exact task and work-hour record count and ask for one final confirmation. Deleted files may remain recoverable in the SharePoint Recycle Bin, depending on your tenant policy.</p>
+              <div class="form-action-buttons"><button id="export-reset-backup" class="button button-quiet" type="button">Download backup first</button><button id="reset-portal-data" class="button button-danger" type="button" disabled>Clear tasks &amp; work hours</button></div>
+              <p class="reset-warning">A CSV backup downloads automatically before the final reset confirmation. The portal then shows the exact affected record count. Deleted files may remain recoverable in the SharePoint Recycle Bin, depending on your tenant policy.</p>
             </section>
           </section>
         </main>
@@ -252,6 +279,6 @@
     </div>
 
     <script src="./config.js"></script>
-    <script src="./app.js?v=20261125a"></script>
+    <script src="./app.js?v=20261216a"></script>
   </body>
 </html>
