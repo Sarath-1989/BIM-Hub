@@ -8,7 +8,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@600;700;800&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="./styles.css?v=20261216a" />
+    <link rel="stylesheet" href="./styles.css?v=20261216b" />
     <script src="https://cdn.jsdelivr.net/npm/@azure/msal-browser@3.14.0/lib/msal-browser.min.js"></script>
   </head>
   <body>
@@ -106,7 +106,7 @@
                 </div>
                 <div class="form-action-buttons"><label class="monitor-filter">Project
                   <select id="admin-monitor-project"><option value="">All current projects</option></select>
-                </label><button id="export-portal-data" class="button button-quiet" type="button">Export portal data</button></div>
+                </label><button id="export-weekly-report" class="button button-quiet" type="button">Weekly report (Excel)</button><button id="export-portal-data" class="button button-quiet" type="button">Export portal data</button></div>
               </section>
               <div id="admin-monitor-summary" class="admin-monitor-summary"></div>
               <section class="admin-monitor-alerts" id="admin-monitor-alerts"></section>
@@ -142,6 +142,7 @@
               <label>Project<select id="task-filter-project"><option value="">All projects</option></select></label>
               <label>Discipline<select id="task-filter-discipline"><option value="">All disciplines</option></select></label>
               <label>Status<select id="task-filter-status"><option value="">All statuses</option></select></label>
+              <label>Priority<select id="task-filter-priority"><option value="">All priorities</option><option>Urgent</option><option>High</option><option>Medium</option><option>Low</option></select></label>
               <label class="manager-only">Task records<select id="task-filter-record-state"><option value="active">Active tasks</option><option value="recycle">Recycle Bin</option><option value="terminated" hidden disabled>Terminated project history</option></select></label>
               <label class="manager-only">Assignee<select id="task-filter-assignee"><option value="">All assignees</option></select></label>
               <label>Due date<select id="task-filter-due"><option value="">All dates</option><option value="overdue">Overdue</option><option value="due">Due today / overdue</option><option value="next-7">Due within 7 days</option></select></label>
@@ -161,11 +162,13 @@
                 <label>Project coordinator<select id="project-coordinator" required><option value="">Select BIM Coordinator</option></select></label>
                   <label>Project start date<input id="project-start-date" type="date" /></label>
                   <label>Target date<input id="project-target-date" type="date" /></label>
+                  <label class="full-width">Project links<textarea id="project-links" rows="2" placeholder="One per line: ACC | https://…&#10;Revizto | https://…&#10;SharePoint folder | https://…"></textarea><span class="field-help">These links appear in the project list for your team.</span></label>
                   <label class="full-width">Status<select id="project-status"><option>Active</option><option>On hold</option><option>Completed</option><option>Archived</option></select></label>
                   <div class="form-actions full-width"><div class="form-action-buttons"><button id="project-save-button" class="button button-primary" type="submit">Create project</button><button id="project-cancel-button" class="button button-quiet hidden" type="button">Cancel</button></div></div>
                 </form>
               </section>
               <section class="card"><div class="card-heading"><h2 id="task-form-heading">Assign BIM task</h2><p id="task-assignment-note" class="muted">Assign a coordinator package or a modeller task.</p></div>
+                <div class="task-template-bar"><label>Task template<select id="task-template"><option value="">Choose a BIM template</option><option value="model">Revit model package</option><option value="clash">Clash coordination</option><option value="shop">Shop drawing package</option><option value="qaqc">QA/QC review</option><option value="submission">Model submission</option></select></label><button id="apply-task-template" class="button button-quiet" type="button">Apply template</button></div>
                 <form id="task-form" class="form-grid">
                   <label>Project<select id="task-project" required><option value="">Select project</option></select></label>
                   <label>Assignee<select id="task-assignee" required><option value="">Select an active employee</option></select></label>
@@ -178,13 +181,18 @@
                   <label>Planned hours<input id="task-planned-hours" type="number" min="0.25" step="0.25" placeholder="e.g. 24" /></label>
                   <label>Start date<input id="task-start-date" type="date" /></label>
                   <label>Due date<input id="task-end-date" type="date" /></label>
-                  <label>Priority<select id="task-priority"><option>Medium</option><option>High</option><option>Low</option></select></label>
+                  <label>Priority<select id="task-priority"><option>Medium</option><option>High</option><option>Urgent</option><option>Low</option></select></label>
                   <label>Status<select id="task-status"><option>Not started</option><option>In progress</option><option>Ready for QA/QC</option><option>QA/QC review</option><option>Revise &amp; resubmit</option><option>Ready to submit</option><option>Submitted</option><option>Client review</option><option>Approved</option><option>Blocked</option><option>Completed</option></select></label>
                   <label class="full-width">Notes<textarea id="task-notes" rows="2" placeholder="Scope, links, or coordination note"></textarea></label>
                   <div class="form-actions full-width"><div class="form-action-buttons"><button id="task-save-button" class="button button-primary" type="submit">Assign task</button><button id="task-cancel-button" class="button button-quiet hidden" type="button">Cancel</button></div></div>
                 </form>
               </section>
             </div>
+            <section class="card bulk-import-card">
+              <div class="card-heading"><div><p class="eyebrow">BULK TASK IMPORT</p><h2>Upload task assignments from Excel / CSV</h2><p class="muted">Download the template, complete one task per row, then import. Projects and employee emails must already exist in the portal.</p></div></div>
+              <div class="form-actions"><input id="bulk-task-file" type="file" accept=".csv,text/csv" /><div class="form-action-buttons"><button id="download-task-template" class="button button-quiet" type="button">Download CSV template</button><button id="import-tasks-csv" class="button button-primary" type="button">Import tasks</button></div></div>
+              <p id="bulk-task-import-status" class="muted">No file selected.</p>
+            </section>
             <section class="card list-card"><div class="card-heading"><h2>Projects</h2><p class="muted">Admins can terminate and archive a project to remove its assignments from active views. Linked records and work hours are retained.</p></div><div id="projects-list" class="table-wrap"></div></section>
           </section>
 
@@ -201,7 +209,7 @@
                   <label>Model / drawing reference<input id="issue-reference" placeholder="e.g. AWX-PRJ-MEP-M3-001 · Rev P02" /></label>
                   <label>Revizto / ACC link<input id="issue-link" type="url" placeholder="https://…" /></label>
                   <label>Due date<input id="issue-due-date" type="date" /></label>
-                  <label>Priority<select id="issue-priority"><option>Medium</option><option>High</option><option>Low</option></select></label>
+                  <label>Priority<select id="issue-priority"><option>Medium</option><option>High</option><option>Urgent</option><option>Low</option></select></label>
                   <label>Status<select id="issue-status"><option>Open</option><option>In progress</option><option>Waiting on others</option><option>Closed</option></select></label>
                   <label class="full-width">Coordination note / close-out note<textarea id="issue-notes" rows="2" placeholder="Issue location, action required, meeting reference, or closure note"></textarea></label>
                   <div class="form-actions full-width"><div class="form-action-buttons"><button id="issue-save-button" class="button button-primary" type="submit">Log BIM issue</button><button id="issue-cancel-button" class="button button-quiet hidden" type="button">Cancel</button></div></div>
