@@ -3,21 +3,28 @@
 
   const CONFIG = window.ASTERWIX_PORTAL_CONFIG;
   const GRAPH_SCOPES = ["User.Read", "Sites.ReadWrite.All"];
-  const FOLDERS = { employees: "employees", projects: "projects", tasks: "tasks", workspaces: "employee-workspaces", issues: "bim-issues", registers: "bim-registers" };
+  const FOLDERS = { employees: "employees", projects: "projects", tasks: "tasks", workspaces: "employee-workspaces", issues: "bim-issues", registers: "bim-registers", calendar: "calendar" };
   const CORE_FOLDERS = ["employees", "projects", "tasks"];
   const TASK_STATUSES = ["Not started", "In progress", "Ready for QA/QC", "QA/QC review", "Revise & resubmit", "Ready to submit", "Submitted", "Client review", "Approved", "Blocked", "Completed"];
   const STAFF_TASK_STATUSES = ["Not started", "In progress", "Ready for QA/QC", "Revise & resubmit", "Ready to submit", "Blocked"];
-  const state = { account: null, profile: null, role: "Staff", projects: [], tasks: [], workLogs: [], employees: [], issues: [], registers: [], missingFolders: [], bimStorage: { issues: false, registers: false }, inactive: false };
+  const state = { account: null, profile: null, role: "Staff", projects: [], tasks: [], workLogs: [], employees: [], issues: [], registers: [], calendar: [], missingFolders: [], bimStorage: { issues: false, registers: false, calendar: false }, inactive: false, accessDenied: false };
   const byId = (id) => document.getElementById(id);
   let editingEmployeeEmail = "";
   let editingProjectId = "";
   let editingTaskId = "";
   let editingWorkLogId = "";
+  let addingWorkBlock = false;
+  let editingIssueId = "";
+  let editingRegisterId = "";
   const isManager = () => state.role === "Admin" || state.role === "Team Lead";
   const isAdmin = () => state.role === "Admin";
   const isCoordinator = () => state.role === "Team Lead";
   const dubaiDate = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Dubai", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
   const esc = (value = "") => String(value).replace(/[&<>'"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "'": "&#39;", '"': "&quot;" }[c]));
+  const safeLink = (value = "") => {
+    try { const url = new URL(String(value)); return ["https:", "http:"].includes(url.protocol) ? url.href : ""; }
+    catch { return ""; }
+  };
   const emailKey = (email) => `employee-${btoa(unescape(encodeURIComponent(email.toLowerCase()))).replace(/[+/=]/g, "-")}`;
   const recordId = (prefix) => `${prefix}-${crypto.randomUUID()}`;
   let msalInstance;
@@ -303,18 +310,18 @@
     return logs.flat();
   }
   async function loadData() {
-    state.issues = []; state.registers = []; state.bimStorage = { issues: false, registers: false }; state.inactive = false;
+    state.issues = []; state.registers = []; state.calendar = []; state.bimStorage = { issues: false, registers: false, calendar: false }; state.inactive = false; state.accessDenied = false;
     await checkFolders();
     if (state.missingFolders.length) return;
     [state.projects, state.tasks, state.employees] = await Promise.all([listRecords("projects"), listRecords("tasks"), listRecords("employees")]);
     setRole();
-    if (state.inactive) return;
+    if (state.inactive || state.accessDenied) return;
     await checkPaths([{ label: isManager() ? FOLDERS.workspaces : "your personal work folder", path: isManager() ? folderPath("workspaces") : workspaceLogsPath() }], true);
     if (state.missingFolders.length) return;
     const loadedWorkLogs = isManager() ? await listAllWorkspaceLogs() : await listRecordsAt(workspaceLogsPath());
     const email = accountEmail().toLowerCase();
     state.workLogs = isAdmin() ? loadedWorkLogs : isCoordinator() ? loadedWorkLogs.filter((entry) => canManageProject(projectByCode(entry.ProjectCode)) || (entry.EmployeeEmail || "").toLowerCase() === email) : loadedWorkLogs;
-    if (isManager()) [state.issues, state.registers] = await Promise.all([listOptionalRecords("issues"), listOptionalRecords("registers")]);
+    if (isManager()) [state.issues, state.registers, state.calendar] = await Promise.all([listOptionalRecords("issues"), listOptionalRecords("registers"), listOptionalRecords("calendar")]);
   }
   function accountEmail() { return state.profile?.mail || state.profile?.userPrincipalName || state.account?.username || ""; }
 
@@ -323,8 +330,9 @@
     const isBootstrapAdmin = email === CONFIG.bootstrapAdminEmail.toLowerCase();
     const matchingEmployee = state.employees.find((employee) => (employee.Email || "").toLowerCase() === email);
     state.inactive = !isBootstrapAdmin && matchingEmployee?.Active === "No";
-    const entry = state.inactive ? null : matchingEmployee;
-    state.role = isBootstrapAdmin ? "Admin" : entry?.Role || (state.inactive ? "Inactive" : "Staff");
+    state.accessDenied = !isBootstrapAdmin && !matchingEmployee;
+    const entry = state.inactive || state.accessDenied ? null : matchingEmployee;
+    state.role = isBootstrapAdmin ? "Admin" : entry?.Role || (state.inactive ? "Inactive" : "Unauthorised");
   }
 
   function setProfileUI() {
@@ -465,7 +473,9 @@
       }
     }
     return applied;
-  }  function isCoordinatorDesignation(designation) { return /BIM (Coordinator|Team Leader)/i.test(String(designation || "")); }
+  }
+
+  function isCoordinatorDesignation(designation) { return /BIM (Coordinator|Team Leader)/i.test(String(designation || "")); }
 
   function coordinatorEmployees() {
     return state.employees.filter((employee) => employee.Active !== "No" && ["Team Lead", "Admin"].includes(employee.Role) && isCoordinatorDesignation(employee.Designation));
@@ -482,11 +492,16 @@
 
   function dateKey(date) { return date.toISOString().slice(0, 10); }
 
+  function isCompanyHoliday(date) {
+    const key = dateKey(date);
+    return state.calendar.some((entry) => entry.Type === "Holiday" && String(entry.Date || "").slice(0, 10) === key);
+  }
+
   function normalDayMinutes(date) {
     const day = date.getUTCDay();
     const dayOfMonth = date.getUTCDate();
     const isSecondOrFourthSaturday = day === 6 && ((dayOfMonth >= 8 && dayOfMonth <= 14) || (dayOfMonth >= 22 && dayOfMonth <= 28));
-    return day === 0 || isSecondOrFourthSaturday ? 0 : 480;
+    return day === 0 || isSecondOrFourthSaturday || isCompanyHoliday(date) ? 0 : 480;
   }
 
   function normalTimeBetween(startValue, endValue) {
@@ -620,12 +635,14 @@
     const tasks = state.tasks.filter((task) => !isTaskInRecycleBin(task) && task.ProjectCode === project.ProjectCode);
     const logs = state.workLogs.filter((entry) => entry.ProjectCode === project.ProjectCode);
     const actualMinutes = workLogTotalMinutes(logs);
+    const plannedMinutes = tasks.reduce((total, task) => total + Math.max(0, Number(task.PlannedHours) || 0) * 60, 0);
     const completedTasks = tasks.filter((task) => task.Status === "Completed").length;
     const overdueTasks = tasks.filter((task) => task.EndDate && task.EndDate < today && task.Status !== "Completed");
     const blockedTasks = tasks.filter((task) => task.Status === "Blocked");
     const members = new Set(tasks.map((task) => String(task.AssigneeEmail || "").toLowerCase()).filter(Boolean));
     const scheduleProgress = totalSchedule.normalMinutes ? Math.min(100, Math.round((elapsedSchedule.normalMinutes / totalSchedule.normalMinutes) * 100)) : null;
-    return { project, start, target, startInfo, totalSchedule, elapsedSchedule, remainingSchedule, tasks, logs, actualMinutes, completedTasks, overdueTasks, blockedTasks, members, scheduleProgress };
+    const hoursProgress = plannedMinutes ? Math.round((actualMinutes / plannedMinutes) * 100) : null;
+    return { project, start, target, startInfo, totalSchedule, elapsedSchedule, remainingSchedule, tasks, logs, actualMinutes, plannedMinutes, hoursProgress, completedTasks, overdueTasks, blockedTasks, members, scheduleProgress };
   }
 
   function mondayOfWeek(dateValue) {
@@ -754,21 +771,21 @@
     const heading = byId("work-entry-heading");
     const help = byId("work-entry-help");
     const button = byId("work-save-button");
-    if (entry) {
+    if (entry && !addingWorkBlock) {
       heading.textContent = "Update today’s BIM work";
-      help.textContent = "This task already has a work entry for the selected date. Update the same record—do not create a duplicate.";
+      help.textContent = "This time block already exists. Update it, or select Add another time block for separate non-overlapping work.";
       button.textContent = "Update work entry";
       return;
     }
-    heading.textContent = "Log today’s BIM work";
-    help.textContent = "Save one entry per task per day. Select the same task and date to update it.";
-    button.textContent = "Save work entry";
+    heading.textContent = addingWorkBlock ? "Add another work time block" : "Log today’s BIM work";
+    help.textContent = "You can log more than one block for the same task and date. Times cannot overlap.";
+    button.textContent = addingWorkBlock ? "Save additional block" : "Save work entry";
   }
 
   function syncWorkEntryForSelection() {
     const entry = ownWorkLogForSelection();
-    editingWorkLogId = entry?.id || "";
-    if (entry) {
+    if (!addingWorkBlock) editingWorkLogId = entry?.id || "";
+    if (entry && !addingWorkBlock) {
       byId("work-start").value = entry.StartTime || "";
       byId("work-end").value = entry.EndTime || "";
       byId("work-note").value = entry.WorkNote || "";
@@ -779,6 +796,18 @@
     }
     setWorkEntryMode(entry);
     updateDuration();
+  }
+
+  function addAnotherWorkBlock() {
+    if (!byId("work-task").value || !byId("work-date").value) return toast("Select a project, task, and work date first.", "error");
+    addingWorkBlock = true;
+    editingWorkLogId = "";
+    byId("work-start").value = "";
+    byId("work-end").value = "";
+    byId("work-note").value = "";
+    setWorkEntryMode(ownWorkLogForSelection());
+    updateDuration();
+    byId("work-start").focus();
   }
 
   function renderRecentWork() {
@@ -829,24 +858,28 @@
     const weekStart = mondayOfWeek(today);
     const weekMinutes = workLogTotalMinutes(visibleLogs.filter((entry) => entry.WorkDate >= weekStart && entry.WorkDate <= today));
     const currentMonth = monthlyRows[0] || { actualMinutes: 0, normalSchedule: { normalMinutes: 0 }, entryCount: 0, contributors: new Set() };
+    const plannedMinutes = projectData.reduce((total, item) => total + item.plannedMinutes, 0);
     const overdueTasks = projectData.flatMap((item) => item.overdueTasks);
     const blockedTasks = projectData.flatMap((item) => item.blockedTasks);
     const missingCoordinator = projectData.filter((item) => !coordinatorEmailFor(item.project));
     const noDailyLogRows = teamRows.filter((row) => row.noDailyLog);
-    byId("admin-monitor-summary").innerHTML = [[formatMinutes(todayMinutes), "Workmanship logged today"], [formatMinutes(weekMinutes), "Workmanship logged this week"], [formatMinutes(currentMonth.actualMinutes), "Workmanship logged this month"], [formatMinutes(normalDayMinutes(toUtcDate(today))), "Normal member workday"], [String(overdueTasks.length), "Overdue BIM tasks"]].map(([value, label]) => `<div class="monitor-stat"><strong>${esc(value)}</strong><span>${esc(label)}</span></div>`).join("");
+    const overdueIssues = state.issues.filter((issue) => issue.Status !== "Closed" && issue.DueDate && issue.DueDate < today && (!projectCode || issue.ProjectCode === projectCode));
+    byId("admin-monitor-summary").innerHTML = [[formatMinutes(todayMinutes), "Workmanship logged today"], [formatMinutes(weekMinutes), "Workmanship logged this week"], [formatMinutes(currentMonth.actualMinutes), "Workmanship logged this month"], [plannedMinutes ? formatMinutes(plannedMinutes) : "Not set", "Planned task hours"], [String(overdueTasks.length), "Overdue BIM tasks"]].map(([value, label]) => `<div class="monitor-stat"><strong>${esc(value)}</strong><span>${esc(label)}</span></div>`).join("");
     const alerts = [
       overdueTasks.length ? { kind: "risk", title: `${overdueTasks.length} overdue task${overdueTasks.length === 1 ? "" : "s"}`, text: "Check task dates, assignees, and recovery action." } : null,
       blockedTasks.length ? { kind: "risk", title: `${blockedTasks.length} blocked task${blockedTasks.length === 1 ? "" : "s"}`, text: "Review the blocker, issue owner, and next coordination action." } : null,
       missingCoordinator.length ? { kind: "risk", title: `${missingCoordinator.length} project${missingCoordinator.length === 1 ? "" : "s"} without a Coordinator`, text: "Assign a Coordinator before task delegation." } : null,
-      noDailyLogRows.length ? { kind: "notice", title: `${noDailyLogRows.length} team member${noDailyLogRows.length === 1 ? "" : "s"} with no log today`, text: "They have open tasks but no daily work entry yet." } : null
+      noDailyLogRows.length ? { kind: "notice", title: `${noDailyLogRows.length} team member${noDailyLogRows.length === 1 ? "" : "s"} with no log today`, text: "They have open tasks but no daily work entry yet." } : null,
+      overdueIssues.length ? { kind: "risk", title: `${overdueIssues.length} overdue BIM issue${overdueIssues.length === 1 ? "" : "s"}`, text: "Review the responsible person and close-out action." } : null
     ].filter(Boolean);
     byId("admin-monitor-alerts").innerHTML = alerts.length ? alerts.map((alert) => `<article class="monitor-alert ${alert.kind}"><strong>${esc(alert.title)}</strong><span>${esc(alert.text)}</span></article>`).join("") : `<article class="monitor-alert clear"><strong>No critical monitoring alerts</strong><span>Current project, task, and daily-log records do not show an immediate issue.</span></article>`;
-    byId("admin-project-monitor").innerHTML = projectData.length ? `<p class="table-scroll-hint">Swipe left or right to see all columns</p><table class="data-table monitor-table"><thead><tr><th>Project / coordinator</th><th>Programme duration</th><th>Normal working time</th><th>Actual workmanship</th><th>Tasks / schedule</th></tr></thead><tbody>${projectData.map((item) => {
+    byId("admin-project-monitor").innerHTML = projectData.length ? `<p class="table-scroll-hint">Swipe left or right to see all columns</p><table class="data-table monitor-table"><thead><tr><th>Project / coordinator</th><th>Programme duration</th><th>Normal working time</th><th>Actual vs planned</th><th>Tasks / schedule</th></tr></thead><tbody>${projectData.map((item) => {
       const programme = item.start && item.target ? `${item.start} → ${item.target}${item.startInfo.usesRecordedStart ? " · recorded start" : ""}` : "Set project start and target dates";
       const taskText = item.tasks.length ? `${item.completedTasks}/${item.tasks.length} completed · ${item.members.size} assigned` : "No tasks assigned";
       const progress = item.scheduleProgress === null ? "Programme dates pending" : `${item.scheduleProgress}% programme elapsed`;
       const width = item.scheduleProgress === null ? 0 : item.scheduleProgress;
-      return `<tr><td><strong>${esc(item.project.ProjectCode || "—")}</strong><br><span class="muted">${esc(item.project.Title || "Untitled project")}</span><br><span class="muted">${esc(item.project.CoordinatorName || item.project.CoordinatorEmail || "Coordinator required")}</span></td><td>${esc(programme)}<br><span class="muted">${esc(item.totalSchedule.calendarDays ? `${item.totalSchedule.calendarDays} calendar days` : "Programme dates pending")}</span></td><td>${esc(formatNormalTime(item.totalSchedule))}<br><span class="muted">${esc(item.remainingSchedule.normalMinutes ? `${formatMinutes(item.remainingSchedule.normalMinutes)} remaining` : item.target && item.target < today ? "Target date passed" : "—")}</span></td><td><strong>${esc(formatMinutes(item.actualMinutes))}</strong><br><span class="muted">${esc(formatManDays(item.actualMinutes))}</span></td><td>${esc(taskText)}<div class="monitor-progress" aria-label="${esc(progress)}"><span style="width:${width}%"></span></div><span class="muted">${esc(progress)}</span></td></tr>`;
+      const planText = item.plannedMinutes ? `${formatMinutes(item.actualMinutes)} / ${formatMinutes(item.plannedMinutes)} · ${item.hoursProgress}%` : `${formatMinutes(item.actualMinutes)} · planned hours not set`;
+      return `<tr><td><strong>${esc(item.project.ProjectCode || "—")}</strong><br><span class="muted">${esc(item.project.Title || "Untitled project")}</span><br><span class="muted">${esc(item.project.CoordinatorName || item.project.CoordinatorEmail || "Coordinator required")}</span></td><td>${esc(programme)}<br><span class="muted">${esc(item.totalSchedule.calendarDays ? `${item.totalSchedule.calendarDays} calendar days` : "Programme dates pending")}</span></td><td>${esc(formatNormalTime(item.totalSchedule))}<br><span class="muted">${esc(item.remainingSchedule.normalMinutes ? `${formatMinutes(item.remainingSchedule.normalMinutes)} remaining` : item.target && item.target < today ? "Target date passed" : "—")}</span></td><td><strong>${esc(planText)}</strong><br><span class="muted">${esc(formatManDays(item.actualMinutes))}</span></td><td>${esc(taskText)}<div class="monitor-progress" aria-label="${esc(progress)}"><span style="width:${width}%"></span></div><span class="muted">${esc(progress)}</span></td></tr>`;
     }).join("")}</tbody></table>` : `<p class="muted">No current projects match this monitoring filter.</p>`;
     byId("admin-team-monitor").innerHTML = teamRows.length ? `<p class="table-scroll-hint">Swipe left or right to see all columns</p><table class="data-table monitor-table"><thead><tr><th>Team member</th><th>Assigned work</th><th>Today</th><th>This week</th><th>This month</th><th>Latest activity</th></tr></thead><tbody>${teamRows.map((row) => {
       const name = row.employee.DisplayName || row.employee.Title || row.employee.Email || "Team member";
@@ -900,6 +933,7 @@
     const status = byId("task-filter-status").value;
     const assignee = byId("task-filter-assignee").value.toLowerCase();
     const due = byId("task-filter-due").value;
+    const search = (byId("task-filter-search")?.value || "").trim().toLowerCase();
     const today = dubaiDate();
     const nextWeek = new Date(`${today}T00:00:00Z`); nextWeek.setUTCDate(nextWeek.getUTCDate() + 7);
     const nextWeekDate = nextWeek.toISOString().slice(0, 10);
@@ -908,6 +942,7 @@
       if (discipline && task.Discipline !== discipline) return false;
       if (status && (task.Status || "Not started") !== status) return false;
       if (assignee && (task.AssigneeEmail || "").toLowerCase() !== assignee) return false;
+      if (search && ![task.Title, task.ProjectCode, task.AssigneeEmail, task.ModelDrawingNo, task.Notes, task.Deliverable, task.Discipline].join(" ").toLowerCase().includes(search)) return false;
       if (showingActive && due === "overdue" && !(task.EndDate && task.EndDate < today && task.Status !== "Completed")) return false;
       if (showingActive && due === "due" && !(task.EndDate && task.EndDate <= today && task.Status !== "Completed")) return false;
       if (showingActive && due === "next-7" && !(task.EndDate && task.EndDate >= today && task.EndDate <= nextWeekDate && task.Status !== "Completed")) return false;
@@ -936,7 +971,8 @@
         ? `<div class="task-recycle-actions"><p class="task-recycle-note">${esc(task.DeletedAt ? `Moved to Recycle Bin by ${task.DeletedBy || "Asterwix team"} · ${new Date(task.DeletedAt).toLocaleDateString("en-GB")}` : "This task is in the Recycle Bin.")}</p><button class="button button-primary" type="button" data-restore-task="${esc(task.id)}">Restore task</button></div>`
         : `<div class="task-recycle-actions"><button class="button button-danger" type="button" data-delete-task="${esc(task.id)}">Delete task</button></div>`) : "";
       const deliveryDetails = [task.Discipline, task.Deliverable].filter(Boolean).join(" · ");
-      const referenceDetails = [task.BIMStage, task.ModelDrawingNo, task.Revision ? `Rev ${task.Revision}` : ""].filter(Boolean).join(" · ");      const qualityDetails = task.StatusUpdatedAt ? `Last updated by ${task.StatusUpdatedBy || "Asterwix team"} · ${new Date(task.StatusUpdatedAt).toLocaleDateString("en-GB")}` : "";
+      const referenceDetails = [task.BIMStage, task.ModelDrawingNo, task.Revision ? `Rev ${task.Revision}` : "", task.PlannedHours ? `${task.PlannedHours}h planned` : ""].filter(Boolean).join(" · ");
+      const qualityDetails = task.StatusUpdatedAt ? `Last updated by ${task.StatusUpdatedBy || "Asterwix team"} · ${new Date(task.StatusUpdatedAt).toLocaleDateString("en-GB")}` : "";
       const taskNote = String(task.Notes || "").trim();
       return `<article class="task-card${recycled ? " task-card-recycled" : ""}"><p class="eyebrow">${esc(task.ProjectCode || "NO PROJECT")}</p><h2>${esc(task.Title)}</h2><p>${esc(deliveryDetails || "BIM delivery details not set")}</p><p>${esc(referenceDetails || project?.Client || "Asterwix project")}</p><p>${esc(task.AssigneeEmail || "")}</p>${taskNote ? `<div class="task-note"><strong>Note</strong><span>${esc(taskNote)}</span></div>` : ""}<div class="task-meta"><span class="badge">${esc(taskBadge)}</span><span>Due: ${esc(task.EndDate || "—")}</span></div>${qualityDetails ? `<p class="task-audit">${esc(qualityDetails)}</p>` : ""}${updateControls}${editControls}${recycleControls}</article>`;
     }).join("") : `<section class="card"><p class="muted">${taskRecordState() === "recycle" ? "No tasks are in the Recycle Bin for the current filters." : taskRecordState() === "terminated" ? "No archived project tasks match the current filters." : "No BIM tasks match the current filters."}</p></section>`;
@@ -978,14 +1014,78 @@
   function renderIssueRegister() {
     if (!isManager()) return;
     const storageNote = state.bimStorage.issues ? "" : `<p class="muted register-note">Issue register storage is not ready yet. An Admin can prepare it from SharePoint setup.</p>`;
-    const issues = [...scopedManagerRecords(state.issues)].sort((a, b) => `${a.Status === "Closed" ? 1 : 0}${a.DueDate || "9999"}`.localeCompare(`${b.Status === "Closed" ? 1 : 0}${b.DueDate || "9999"}`));
-    byId("issues-list").innerHTML = storageNote || (issues.length ? `<p class="table-scroll-hint">Swipe left or right to see all columns</p><table class="data-table"><thead><tr><th>Issue</th><th>Project</th><th>Discipline</th><th>Reference</th><th>Responsible</th><th>Due</th><th>Status</th></tr></thead><tbody>${issues.map((issue) => `<tr><td><strong>${esc(issue.Title)}</strong><br><span class="muted">${esc(issue.IssueType || "Issue")} · ${esc(issue.Priority || "Medium")}</span></td><td>${esc(issue.ProjectCode || "—")}</td><td>${esc(issue.Discipline || "—")}</td><td>${esc(issue.Reference || "—")}</td><td>${esc(issue.OwnerName || issue.OwnerEmail || "—")}</td><td>${esc(issue.DueDate || "—")}</td><td>${esc(issue.Status || "Open")}</td></tr>`).join("")}</tbody></table>` : `<p class="muted">No BIM issues have been logged yet.</p>`);
+    const search = (byId("issue-filter-search")?.value || "").trim().toLowerCase();
+    const issues = [...scopedManagerRecords(state.issues)].filter((issue) => !search || [issue.Title, issue.ProjectCode, issue.Reference, issue.OwnerName, issue.OwnerEmail, issue.Notes].join(" ").toLowerCase().includes(search)).sort((a, b) => `${a.Status === "Closed" ? 1 : 0}${a.DueDate || "9999"}`.localeCompare(`${b.Status === "Closed" ? 1 : 0}${b.DueDate || "9999"}`));
+    byId("issues-list").innerHTML = storageNote || (issues.length ? `<p class="table-scroll-hint">Swipe left or right to see all columns</p><table class="data-table"><thead><tr><th>Issue</th><th>Project</th><th>Discipline</th><th>Reference</th><th>Responsible</th><th>Due</th><th>Status</th><th>Action</th></tr></thead><tbody>${issues.map((issue) => { const link = safeLink(issue.CoordinationLink); return `<tr><td><strong>${esc(issue.Title)}</strong><br><span class="muted">${esc(issue.IssueType || "Issue")} · ${esc(issue.Priority || "Medium")}</span>${issue.ClosedAt ? `<br><span class="muted">Closed ${esc(String(issue.ClosedAt).slice(0, 10))}</span>` : ""}</td><td>${esc(issue.ProjectCode || "—")}</td><td>${esc(issue.Discipline || "—")}</td><td>${esc(issue.Reference || "—")}${link ? `<br><a class="record-link" href="${esc(link)}" target="_blank" rel="noopener">Open coordination link</a>` : ""}</td><td>${esc(issue.OwnerName || issue.OwnerEmail || "—")}</td><td>${esc(issue.DueDate || "—")}</td><td>${esc(issue.Status || "Open")}</td><td><button class="button button-quiet" type="button" data-edit-issue="${esc(issue.id || "")}">Update</button></td></tr>`; }).join("")}</tbody></table>` : `<p class="muted">No BIM issues match this search.</p>`);
   }
   function renderModelSheetRegister() {
     if (!isManager()) return;
     const storageNote = state.bimStorage.registers ? "" : `<p class="muted register-note">Model and sheet register storage is not ready yet. An Admin can prepare it from SharePoint setup.</p>`;
-    const records = [...scopedManagerRecords(state.registers)].sort((a, b) => `${a.ProjectCode || ""}${a.Number || ""}`.localeCompare(`${b.ProjectCode || ""}${b.Number || ""}`));
-    byId("register-list").innerHTML = storageNote || (records.length ? `<p class="table-scroll-hint">Swipe left or right to see all columns</p><table class="data-table"><thead><tr><th>Type</th><th>Project</th><th>Discipline</th><th>Number / title</th><th>Revision</th><th>Stage</th><th>Status</th></tr></thead><tbody>${records.map((record) => `<tr><td>${esc(record.RecordType || "—")}</td><td>${esc(record.ProjectCode || "—")}</td><td>${esc(record.Discipline || "—")}</td><td><strong>${esc(record.Number || "—")}</strong><br><span class="muted">${esc(record.Title || "—")}</span></td><td>${esc(record.Revision || "—")}</td><td>${esc(record.BIMStage || "—")}</td><td>${esc(record.Status || "WIP")}</td></tr>`).join("")}</tbody></table>` : `<p class="muted">No model or sheet delivery records have been added yet.</p>`);
+    const search = (byId("register-filter-search")?.value || "").trim().toLowerCase();
+    const records = [...scopedManagerRecords(state.registers)].filter((record) => !search || [record.Number, record.Title, record.ProjectCode, record.Revision, record.Notes].join(" ").toLowerCase().includes(search)).sort((a, b) => `${a.ProjectCode || ""}${a.Number || ""}`.localeCompare(`${b.ProjectCode || ""}${b.Number || ""}`));
+    byId("register-list").innerHTML = storageNote || (records.length ? `<p class="table-scroll-hint">Swipe left or right to see all columns</p><table class="data-table"><thead><tr><th>Type</th><th>Project</th><th>Discipline</th><th>Number / title</th><th>Revision</th><th>Stage</th><th>Status</th><th>Action</th></tr></thead><tbody>${records.map((record) => `<tr><td>${esc(record.RecordType || "—")}</td><td>${esc(record.ProjectCode || "—")}</td><td>${esc(record.Discipline || "—")}</td><td><strong>${esc(record.Number || "—")}</strong><br><span class="muted">${esc(record.Title || "—")}</span></td><td>${esc(record.Revision || "—")}</td><td>${esc(record.BIMStage || "—")}</td><td>${esc(record.Status || "WIP")}</td><td><button class="button button-quiet" type="button" data-edit-register="${esc(record.id || "")}">Update revision</button></td></tr>`).join("")}</tbody></table>` : `<p class="muted">No model or sheet records match this search.</p>`);
+  }
+
+  function resetIssueForm() {
+    editingIssueId = "";
+    byId("issue-form").reset();
+    byId("issue-form-heading").textContent = "Log BIM issue";
+    byId("issue-save-button").textContent = "Log BIM issue";
+    byId("issue-cancel-button").classList.add("hidden");
+  }
+
+  function beginIssueEdit(event) {
+    const button = event.target.closest("[data-edit-issue]");
+    if (!button) return;
+    const issue = state.issues.find((item) => item.id === button.dataset.editIssue);
+    if (!issue || !canManageProject(projectByCode(issue.ProjectCode))) return toast("You cannot update this issue.", "error");
+    editingIssueId = issue.id;
+    byId("issue-project").value = issue.ProjectCode || "";
+    byId("issue-type").value = issue.IssueType || "Clash / coordination";
+    byId("issue-discipline").value = issue.Discipline || "Landscape";
+    byId("issue-owner").value = issue.OwnerEmail || "";
+    byId("issue-title").value = issue.Title || "";
+    byId("issue-reference").value = issue.Reference || "";
+    byId("issue-link").value = issue.CoordinationLink || "";
+    byId("issue-due-date").value = issue.DueDate || "";
+    byId("issue-priority").value = issue.Priority || "Medium";
+    byId("issue-status").value = issue.Status || "Open";
+    byId("issue-notes").value = issue.Notes || "";
+    byId("issue-form-heading").textContent = "Update BIM issue";
+    byId("issue-save-button").textContent = issue.Status === "Closed" ? "Save close-out" : "Save issue update";
+    byId("issue-cancel-button").classList.remove("hidden");
+    byId("issue-form").scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  function resetRegisterForm() {
+    editingRegisterId = "";
+    byId("register-form").reset();
+    byId("register-form-heading").textContent = "Add delivery record";
+    byId("register-save-button").textContent = "Add to register";
+    byId("register-cancel-button").classList.add("hidden");
+  }
+
+  function beginRegisterEdit(event) {
+    const button = event.target.closest("[data-edit-register]");
+    if (!button) return;
+    const record = state.registers.find((item) => item.id === button.dataset.editRegister);
+    if (!record || !canManageProject(projectByCode(record.ProjectCode))) return toast("You cannot update this register record.", "error");
+    editingRegisterId = record.id;
+    byId("register-type").value = record.RecordType || "Revit model";
+    byId("register-project").value = record.ProjectCode || "";
+    byId("register-discipline").value = record.Discipline || "Landscape";
+    byId("register-lod").value = record.BIMStage || "LOD 300";
+    byId("register-number").value = record.Number || "";
+    byId("register-revision").value = record.Revision || "";
+    byId("register-title").value = record.Title || "";
+    byId("register-status").value = record.Status || "WIP";
+    byId("register-date").value = record.PlannedDate || "";
+    byId("register-link").value = record.SharePointLink || "";
+    byId("register-notes").value = record.Notes || "";
+    byId("register-form-heading").textContent = "Update revision / delivery record";
+    byId("register-save-button").textContent = "Save revision update";
+    byId("register-cancel-button").classList.remove("hidden");
+    byId("register-form").scrollIntoView({ behavior: "smooth", block: "start" });
   }
   function resetEmployeeForm() {
     editingEmployeeEmail = "";
@@ -993,11 +1093,28 @@
     byId("employee-email").readOnly = false;
     byId("employee-form-heading").textContent = "Add team member";
     byId("employee-cancel-button").classList.add("hidden");
+    syncEmployeeRoleFromDesignation();
     updateEmployeeSaveLabel();
   }
 
   function updateEmployeeSaveLabel() {
     byId("employee-save-button").textContent = editingEmployeeEmail ? "Save changes" : byId("employee-active").value === "No" ? "Save team member" : "Save and create workspace";
+  }
+
+  function syncEmployeeRoleFromDesignation() {
+    const designation = byId("employee-designation").value;
+    const role = byId("employee-role");
+    const help = byId("employee-role-help");
+    if (isCoordinatorDesignation(designation) && role.value === "Staff") role.value = "Team Lead";
+    if (isCoordinatorDesignation(designation)) {
+      help.textContent = role.value === "Admin"
+        ? "Admin access is retained. This person can also be selected as a Project Coordinator."
+        : "Team Lead access is set automatically. Next, assign this person to a project in Projects > Edit.";
+    } else if (role.value === "Team Lead") {
+      help.textContent = "This access level allows task delegation. Use BIM Coordinator or BIM Team Leader as the designation for project coordination.";
+    } else {
+      help.textContent = "Choose a BIM Coordinator or BIM Team Leader and access will be set to Team Lead automatically.";
+    }
   }
 
   function beginEmployeeEdit(event) {
@@ -1016,6 +1133,7 @@
     byId("employee-active").value = employee.Active || "Yes";
     byId("employee-form-heading").textContent = "Update team member";
     byId("employee-cancel-button").classList.remove("hidden");
+    syncEmployeeRoleFromDesignation();
     updateEmployeeSaveLabel();
     byId("employee-name").focus();
   }
@@ -1026,7 +1144,25 @@
       const ready = CORE_FOLDERS.includes(key) ? !state.missingFolders.includes(key) : key === "workspaces" ? !state.missingFolders.includes(key) : state.bimStorage[key];
       return `<li><strong>${esc(name)}</strong> — ${ready ? "ready" : key === "issues" || key === "registers" ? "prepare BIM registers" : "not created"}</li>`;
     }).join("");
+    const employeeSelect = byId("calendar-employee");
+    if (employeeSelect) {
+      const selected = employeeSelect.value;
+      employeeSelect.innerHTML = `<option value="">Select employee</option>${state.employees.filter((employee) => employee.Active !== "No").map((employee) => `<option value="${esc(employee.Email || "")}">${esc(employee.DisplayName || employee.Email || "Employee")}</option>`).join("")}`;
+      if ([...employeeSelect.options].some((option) => option.value === selected)) employeeSelect.value = selected;
+    }
+    renderCalendar();
     updateResetButtonState();
+  }
+
+  function renderCalendar() {
+    const list = byId("calendar-list");
+    if (!list) return;
+    if (!state.bimStorage.calendar) {
+      list.innerHTML = `<p class="muted">Calendar storage is not ready yet. Select “Prepare registers & calendar” above.</p>`;
+      return;
+    }
+    const rows = [...state.calendar].sort((a, b) => `${a.Date || ""}${a.Type || ""}`.localeCompare(`${b.Date || ""}${b.Type || ""}`)).slice(0, 30);
+    list.innerHTML = rows.length ? `<div class="table-wrap"><table class="data-table"><thead><tr><th>Date</th><th>Type</th><th>Employee / note</th><th>Action</th></tr></thead><tbody>${rows.map((entry) => `<tr><td>${esc(entry.Date || "—")}</td><td>${esc(entry.Type || "Holiday")}</td><td>${esc(entry.EmployeeName || entry.Note || "—")}${entry.EmployeeName && entry.Note ? `<br><span class="muted">${esc(entry.Note)}</span>` : ""}</td><td><button class="button button-quiet" type="button" data-delete-calendar="${esc(entry.id || "")}">Remove</button></td></tr>`).join("")}</tbody></table></div>` : `<p class="muted">No holiday or leave date has been added.</p>`;
   }
 
   function renderAll() {
@@ -1064,6 +1200,12 @@
       setSync("Connecting to SharePoint…");
       state.profile = await graph("/me?$select=displayName,mail,userPrincipalName");
       await refreshData("SharePoint connected");
+      if (state.accessDenied) {
+        byId("sign-in-status").textContent = "Your account is not approved for Asterwix Work Space. Please contact an administrator.";
+        setSync("Portal access not approved", true);
+        toast("Portal access is not approved for this account.", "error");
+        return;
+      }
       if (state.inactive) {
         byId("sign-in-status").textContent = "Your Asterwix portal access is inactive. Please contact an administrator.";
         setSync("Portal access inactive", true);
@@ -1118,6 +1260,8 @@
         await saveRecord("tasks", task.id, { ...task, Status: "In progress", StatusUpdatedAt: now, StatusUpdatedBy: updatedBy, UpdatedBy: updatedBy, LastUpdateAction: "Started from first work entry", UpdateHistory: history });
         taskStarted = true;
       }
+      addingWorkBlock = false;
+      editingWorkLogId = "";
       await refreshData(existing ? "Work entry updated" : "Work entry saved");
       toast(taskStarted ? "Work entry saved and task marked In progress." : existing ? "Today’s work entry updated." : "Daily work entry saved to SharePoint.", "success");
     } catch (error) { toast(error.message || "Could not save work entry.", "error"); }
@@ -1130,6 +1274,7 @@
     const entry = state.workLogs.find((item) => item.id === button.dataset.editWork && !isVoidedWorkLog(item) && String(item.EmployeeEmail || "").toLowerCase() === email);
     if (!entry) { toast("This work entry is not available for editing.", "error"); return true; }
     showView("dashboard");
+    addingWorkBlock = false;
     byId("work-project").value = entry.ProjectCode || "";
     renderWorkTaskOptions();
     byId("work-task").value = entry.TaskId || "";
@@ -1313,6 +1458,7 @@
     byId("task-lod").value = task.BIMStage || "";
     byId("task-reference").value = task.ModelDrawingNo || "";
     byId("task-revision").value = task.Revision || "";
+    byId("task-planned-hours").value = task.PlannedHours || "";
     byId("task-start-date").value = task.StartDate || "";
     byId("task-end-date").value = task.EndDate || "";
     byId("task-priority").value = task.Priority || "Medium";
@@ -1350,11 +1496,13 @@
       const bimStage = byId("task-lod").value;
       if (!discipline || !deliverable || !bimStage) return toast("Select discipline, deliverable, and BIM stage / LOD.", "error");
       const taskStatus = byId("task-status").value;
+      const plannedHours = Number(byId("task-planned-hours").value || 0);
+      if (plannedHours < 0 || plannedHours > 100000) return toast("Enter a valid planned-hour value.", "error");
       const assignedBy = state.profile.displayName || accountEmail();
       const wasReassigned = Boolean(existing && (existing.AssigneeEmail || "").toLowerCase() !== assigneeEmail);
       const action = existing ? (wasReassigned ? `Task reassigned from ${existing.AssigneeEmail || "unassigned"} to ${assigneeEmail}` : "Task details updated") : "Task assigned";
       const history = [...(Array.isArray(existing?.UpdateHistory) ? existing.UpdateHistory : []), { at: now, by: assignedBy, action, status: taskStatus }];
-      await saveRecord("tasks", id, { ...(existing || {}), Title: byId("task-title").value.trim(), ProjectCode: project.ProjectCode, Discipline: discipline, Deliverable: deliverable, BIMStage: bimStage, ModelDrawingNo: byId("task-reference").value.trim(), Revision: byId("task-revision").value.trim(), AssigneeEmail: assigneeEmail, StartDate: startDate, EndDate: endDate, Priority: byId("task-priority").value, Status: taskStatus, Notes: byId("task-notes").value.trim(), createdAt: existing?.createdAt || now, UpdatedBy: assignedBy, LastUpdateAction: action, UpdateHistory: history });
+      await saveRecord("tasks", id, { ...(existing || {}), Title: byId("task-title").value.trim(), ProjectCode: project.ProjectCode, Discipline: discipline, Deliverable: deliverable, BIMStage: bimStage, ModelDrawingNo: byId("task-reference").value.trim(), Revision: byId("task-revision").value.trim(), PlannedHours: plannedHours || "", AssigneeEmail: assigneeEmail, StartDate: startDate, EndDate: endDate, Priority: byId("task-priority").value, Status: taskStatus, Notes: byId("task-notes").value.trim(), createdAt: existing?.createdAt || now, UpdatedBy: assignedBy, LastUpdateAction: action, UpdateHistory: history });
       try { await inviteToItem(filePath("tasks", id), assigneeEmail, "write"); }
       catch (error) { await refreshData("Task assigned"); toast(`Task saved, but ${assigneeEmail} could not be granted status-update access: ${error.message}`, "error"); return; }
       if (wasReassigned && existing?.AssigneeEmail) await revokeDirectAccess(filePath("tasks", id), existing.AssigneeEmail);
@@ -1463,7 +1611,9 @@
       if (accessChanged) await revokeEmployeePortalAccess(previous);
       await saveRecord("employees", emailKey(email), employee);
       await provisionEmployeeWorkspace(employee);
-      resetEmployeeForm(); await refreshData("Team member saved"); toast(employee.Active === "No" && previous ? "Team member marked inactive and direct portal sharing removed." : employee.Active === "No" ? "Team member saved as inactive." : updating ? "Team member updated." : "Team member and personal SharePoint workspace created.", "success");
+      resetEmployeeForm(); await refreshData("Team member saved");
+      const coordinatorNextStep = isCoordinatorDesignation(employee.Designation) && employee.Role !== "Admin" ? " Next: open Projects, edit the project, and select this Coordinator." : "";
+      toast(employee.Active === "No" && previous ? "Team member marked inactive and direct portal sharing removed." : employee.Active === "No" ? "Team member saved as inactive." : updating ? `Team member updated.${coordinatorNextStep}` : `Team member and personal SharePoint workspace created.${coordinatorNextStep}`, "success");
     } catch (error) { toast(error.message || "Could not save team member.", "error"); }
   }
 
@@ -1486,6 +1636,7 @@
       const total = groups.reduce((sum, group) => sum + group.items.length, 0);
       const summary = groups.map((group) => `${group.items.length} ${group.label}${group.items.length === 1 ? "" : "s"}`).join(", ");
       if (!total) return toast("Task assignments and project work-hour logs are already clear. All other portal data is unchanged.", "success");
+      exportPortalData("pre-reset-backup");
       const confirmed = window.confirm(`Remove ${total} task assignment or work-hour record(s) from the active portal?\n\n${summary}\n\nProjects, staff accounts, BIM issues, model / sheet registers, Admin access, SharePoint folders, and portal code will remain. Deleted files may be retained in the SharePoint Recycle Bin according to tenant policy.`);
       if (!confirmed) return;
       button.disabled = true;
@@ -1514,10 +1665,10 @@
     const button = byId("prepare-bim-registers");
     const label = button.textContent; button.disabled = true; button.textContent = "Preparing…";
     try {
-      await Promise.all([ensureFolder(CONFIG.storageFolder, FOLDERS.issues), ensureFolder(CONFIG.storageFolder, FOLDERS.registers)]);
+      await Promise.all([ensureFolder(CONFIG.storageFolder, FOLDERS.issues), ensureFolder(CONFIG.storageFolder, FOLDERS.registers), ensureFolder(CONFIG.storageFolder, FOLDERS.calendar)]);
       const teamLeads = state.employees.filter((employee) => employee.Active !== "No" && employee.Role === "Team Lead");
       await Promise.all(teamLeads.flatMap((employee) => [inviteToFolder(folderPath("issues"), employee.Email, "write"), inviteToFolder(folderPath("registers"), employee.Email, "write")]));
-      await refreshData("BIM registers ready"); toast("BIM issue and model/sheet registers are ready for managers.", "success");
+      await refreshData("Registers and calendar ready"); toast("BIM registers and planning calendar are ready.", "success");
     } catch (error) { toast(error.message || "Could not prepare BIM register storage.", "error"); }
     finally { button.disabled = false; button.textContent = label; }
   }
@@ -1529,6 +1680,72 @@
     state.bimStorage[key] = true;
   }
 
+  async function submitCalendar(event) {
+    event.preventDefault();
+    if (!isAdmin()) return;
+    try {
+      if (!state.bimStorage.calendar) await ensureBimRegister("calendar");
+      const type = byId("calendar-type").value;
+      const date = byId("calendar-date").value;
+      const employeeEmail = byId("calendar-employee").value;
+      const employee = state.employees.find((item) => (item.Email || "").toLowerCase() === employeeEmail.toLowerCase());
+      if (!date) return toast("Select a calendar date.", "error");
+      if (type === "Leave" && !employee) return toast("Select the employee taking leave.", "error");
+      await saveRecord("calendar", recordId("calendar"), { Date: date, Type: type, EmployeeEmail: type === "Leave" ? employeeEmail : "", EmployeeName: type === "Leave" ? (employee.DisplayName || employee.Title || employeeEmail) : "", Note: byId("calendar-note").value.trim(), CreatedBy: state.profile.displayName || accountEmail(), createdAt: new Date().toISOString() });
+      event.target.reset();
+      byId("calendar-employee-field").classList.add("hidden");
+      await refreshData("Calendar updated");
+      toast(type === "Holiday" ? "Company holiday saved for planning calculations." : "Employee leave saved for planning.", "success");
+    } catch (error) { toast(error.message || "Could not save calendar date.", "error"); }
+  }
+
+  async function deleteCalendarEntry(event) {
+    const button = event.target.closest("[data-delete-calendar]");
+    if (!button || !isAdmin()) return;
+    const entry = state.calendar.find((item) => item.id === button.dataset.deleteCalendar);
+    if (!entry) return toast("Calendar date could not be found.", "error");
+    if (!window.confirm(`Remove ${entry.Type || "calendar"} record for ${entry.Date}?`)) return;
+    button.disabled = true;
+    try {
+      const item = await graph(drivePath(`${folderPath("calendar")}/${entry.id}.json`));
+      await graph(`/drives/${CONFIG.driveId}/items/${item.id}`, { method: "DELETE" });
+      await refreshData("Calendar updated");
+      toast("Calendar date removed.", "success");
+    } catch (error) { toast(error.message || "Could not remove calendar date.", "error"); }
+  }
+
+  function csvValue(value) {
+    const text = value === undefined || value === null ? "" : String(value);
+    return `"${text.replace(/"/g, '""')}"`;
+  }
+
+  function downloadCsv(filename, rows) {
+    const columns = [...new Set(rows.flatMap((row) => Object.keys(row)))];
+    if (!columns.length) return;
+    const csv = [columns.map(csvValue).join(","), ...rows.map((row) => columns.map((column) => csvValue(row[column])).join(","))].join("\r\n");
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+    link.download = filename;
+    document.body.append(link); link.click(); link.remove();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  }
+
+  function exportPortalData(prefix = "asterwix-workspace") {
+    if (!isManager()) return;
+    const stamp = dubaiDate();
+    const scopedProjects = isAdmin() ? state.projects : managedProjects();
+    const codes = new Set(scopedProjects.map((project) => project.ProjectCode));
+    const rows = [
+      ...scopedProjects.map((record) => ({ RecordType: "Project", ...record })),
+      ...state.tasks.filter((record) => isAdmin() || codes.has(record.ProjectCode)).map((record) => ({ RecordType: "Task", ...record })),
+      ...state.workLogs.filter((record) => isAdmin() || codes.has(record.ProjectCode)).map((record) => ({ RecordType: "Work log", ...record })),
+      ...state.issues.filter((record) => isAdmin() || codes.has(record.ProjectCode)).map((record) => ({ RecordType: "BIM issue", ...record })),
+      ...state.registers.filter((record) => isAdmin() || codes.has(record.ProjectCode)).map((record) => ({ RecordType: "Model / sheet register", ...record }))
+    ].map((record) => ({ ...record, UpdateHistory: record.UpdateHistory ? JSON.stringify(record.UpdateHistory) : "" }));
+    downloadCsv(`${prefix}-${stamp}.csv`, rows);
+    toast("CSV export downloaded.", "success");
+  }
+
   async function submitIssue(event) {
     event.preventDefault();
     if (!isManager()) return;
@@ -1536,10 +1753,17 @@
       const project = projectByCode(byId("issue-project").value);
       if (!project || !canManageProject(project) || ["Completed", "Archived"].includes(project.Status)) return toast("Select an active project that you manage.", "error");
       await ensureBimRegister("issues");
+      const existing = editingIssueId ? state.issues.find((item) => item.id === editingIssueId) : null;
+      if (editingIssueId && (!existing || !canManageProject(projectByCode(existing.ProjectCode)))) return toast("This issue is no longer available for updating.", "error");
       const ownerEmail = byId("issue-owner").value;
       const owner = state.employees.find((employee) => (employee.Email || "").toLowerCase() === ownerEmail.toLowerCase());
-      await saveRecord("issues", recordId("issue"), { Title: byId("issue-title").value.trim(), ProjectCode: project.ProjectCode, Discipline: byId("issue-discipline").value, IssueType: byId("issue-type").value, Reference: byId("issue-reference").value.trim(), OwnerEmail: ownerEmail, OwnerName: owner?.DisplayName || owner?.Title || ownerEmail, DueDate: byId("issue-due-date").value || "", Priority: byId("issue-priority").value, Status: byId("issue-status").value, Notes: byId("issue-notes").value.trim(), ReportedBy: state.profile.displayName || accountEmail(), createdAt: new Date().toISOString() });
-      event.target.reset(); await refreshData("BIM issue logged"); toast("BIM issue logged.", "success");
+      const now = new Date().toISOString();
+      const status = byId("issue-status").value;
+      const updatedBy = state.profile.displayName || accountEmail();
+      const action = existing ? `Issue updated${status === "Closed" ? " and closed" : ""}` : "Issue logged";
+      const history = [...(Array.isArray(existing?.UpdateHistory) ? existing.UpdateHistory : []), { at: now, by: updatedBy, action, status, note: byId("issue-notes").value.trim() }];
+      await saveRecord("issues", existing?.id || recordId("issue"), { ...(existing || {}), Title: byId("issue-title").value.trim(), ProjectCode: project.ProjectCode, Discipline: byId("issue-discipline").value, IssueType: byId("issue-type").value, Reference: byId("issue-reference").value.trim(), CoordinationLink: safeLink(byId("issue-link").value.trim()), OwnerEmail: ownerEmail, OwnerName: owner?.DisplayName || owner?.Title || ownerEmail, DueDate: byId("issue-due-date").value || "", Priority: byId("issue-priority").value, Status: status, Notes: byId("issue-notes").value.trim(), ReportedBy: existing?.ReportedBy || updatedBy, createdAt: existing?.createdAt || now, UpdatedBy: updatedBy, LastUpdateAction: action, UpdateHistory: history, ClosedAt: status === "Closed" ? (existing?.ClosedAt || now) : "", ClosedBy: status === "Closed" ? (existing?.ClosedBy || updatedBy) : "" });
+      resetIssueForm(); await refreshData(existing ? "BIM issue updated" : "BIM issue logged"); toast(existing ? (status === "Closed" ? "BIM issue closed and kept in history." : "BIM issue updated.") : "BIM issue logged.", "success");
     } catch (error) { toast(error.message || "Could not log BIM issue.", "error"); }
   }
   async function submitRegister(event) {
@@ -1549,8 +1773,14 @@
       const project = projectByCode(byId("register-project").value);
       if (!project || !canManageProject(project) || ["Completed", "Archived"].includes(project.Status)) return toast("Select an active project that you manage.", "error");
       await ensureBimRegister("registers");
-      await saveRecord("registers", recordId("register"), { RecordType: byId("register-type").value, ProjectCode: project.ProjectCode, Discipline: byId("register-discipline").value, Number: byId("register-number").value.trim(), Title: byId("register-title").value.trim(), Revision: byId("register-revision").value.trim(), BIMStage: byId("register-lod").value, Status: byId("register-status").value, PlannedDate: byId("register-date").value || "", SharePointLink: byId("register-link").value.trim(), Notes: byId("register-notes").value.trim(), RegisteredBy: state.profile.displayName || accountEmail(), createdAt: new Date().toISOString() });
-      event.target.reset(); await refreshData("Model or sheet registered"); toast("Model or sheet delivery added to the register.", "success");
+      const existing = editingRegisterId ? state.registers.find((item) => item.id === editingRegisterId) : null;
+      if (editingRegisterId && (!existing || !canManageProject(projectByCode(existing.ProjectCode)))) return toast("This register record is no longer available for updating.", "error");
+      const now = new Date().toISOString();
+      const updatedBy = state.profile.displayName || accountEmail();
+      const action = existing ? `Revision / delivery updated to ${byId("register-revision").value.trim() || "current revision"}` : "Delivery record added";
+      const history = [...(Array.isArray(existing?.UpdateHistory) ? existing.UpdateHistory : []), { at: now, by: updatedBy, action, status: byId("register-status").value, revision: byId("register-revision").value.trim() }];
+      await saveRecord("registers", existing?.id || recordId("register"), { ...(existing || {}), RecordType: byId("register-type").value, ProjectCode: project.ProjectCode, Discipline: byId("register-discipline").value, Number: byId("register-number").value.trim(), Title: byId("register-title").value.trim(), Revision: byId("register-revision").value.trim(), BIMStage: byId("register-lod").value, Status: byId("register-status").value, PlannedDate: byId("register-date").value || "", SharePointLink: byId("register-link").value.trim(), Notes: byId("register-notes").value.trim(), RegisteredBy: existing?.RegisteredBy || updatedBy, createdAt: existing?.createdAt || now, UpdatedBy: updatedBy, LastUpdateAction: action, UpdateHistory: history });
+      resetRegisterForm(); await refreshData(existing ? "Model or sheet register updated" : "Model or sheet registered"); toast(existing ? "Model or sheet revision updated." : "Model or sheet delivery added to the register.", "success");
     } catch (error) { toast(error.message || "Could not add model or sheet register entry.", "error"); }
   }
   async function signOut() {
@@ -1558,7 +1788,7 @@
     catch (error) { console.error("Could not clear the local portal session.", error); }
     msalInstance.setActiveAccount(null);
     state.account = null; state.profile = null; state.role = "Staff";
-    state.projects = []; state.tasks = []; state.workLogs = []; state.employees = []; state.issues = []; state.registers = []; state.missingFolders = []; state.bimStorage = { issues: false, registers: false }; state.inactive = false;
+    state.projects = []; state.tasks = []; state.workLogs = []; state.employees = []; state.issues = []; state.registers = []; state.calendar = []; state.missingFolders = []; state.bimStorage = { issues: false, registers: false, calendar: false }; state.inactive = false; state.accessDenied = false;
     byId("app-view").classList.add("hidden");
     byId("sign-in-view").classList.remove("hidden");
     byId("sign-in-status").textContent = "You have exited the Work Portal.";
@@ -1568,12 +1798,17 @@
     byId("sign-in-button").addEventListener("click", signIn);
     byId("sign-out-button").addEventListener("click", signOut);
     byId("work-log-form").addEventListener("submit", submitWork);
+    byId("work-add-block-button").addEventListener("click", addAnotherWorkBlock);
     byId("project-form").addEventListener("submit", submitProject);
     byId("project-cancel-button").addEventListener("click", resetProjectForm);
     byId("task-form").addEventListener("submit", submitTask);
     byId("task-cancel-button").addEventListener("click", resetTaskForm);
     byId("issue-form").addEventListener("submit", submitIssue);
+    byId("issue-cancel-button").addEventListener("click", resetIssueForm);
+    byId("issues-list").addEventListener("click", beginIssueEdit);
     byId("register-form").addEventListener("submit", submitRegister);
+    byId("register-cancel-button").addEventListener("click", resetRegisterForm);
+    byId("register-list").addEventListener("click", beginRegisterEdit);
     byId("tasks-list").addEventListener("click", handleTaskCardAction);
     byId("recent-work").addEventListener("click", (event) => { if (beginWorkEntryEdit(event)) return; markIncorrectWorkEntry(event); });
     byId("admin-activity-timeline").addEventListener("click", markIncorrectWorkEntry);
@@ -1582,16 +1817,26 @@
     byId("team-list").addEventListener("click", beginEmployeeEdit);
     byId("employee-cancel-button").addEventListener("click", resetEmployeeForm);
     byId("employee-active").addEventListener("change", updateEmployeeSaveLabel);
+    byId("employee-designation").addEventListener("change", syncEmployeeRoleFromDesignation);
+    byId("employee-role").addEventListener("change", syncEmployeeRoleFromDesignation);
     byId("refresh-setup").addEventListener("click", refreshSetup);
     byId("prepare-bim-registers").addEventListener("click", prepareBimRegisters);
+    byId("calendar-form").addEventListener("submit", submitCalendar);
+    byId("calendar-list").addEventListener("click", deleteCalendarEntry);
+    byId("calendar-type").addEventListener("change", () => byId("calendar-employee-field").classList.toggle("hidden", byId("calendar-type").value !== "Leave"));
+    byId("export-portal-data").addEventListener("click", () => exportPortalData());
+    byId("export-reset-backup").addEventListener("click", () => exportPortalData("asterwix-pre-reset-backup"));
     byId("reset-confirmation").addEventListener("input", updateResetButtonState);
     byId("reset-portal-data").addEventListener("click", resetPortalWorkData);
-    byId("work-project").addEventListener("change", () => { renderWorkTaskOptions(); syncWorkEntryForSelection(); });
-    byId("work-task").addEventListener("change", syncWorkEntryForSelection);
-    byId("work-date").addEventListener("change", syncWorkEntryForSelection);
+    byId("work-project").addEventListener("change", () => { addingWorkBlock = false; renderWorkTaskOptions(); syncWorkEntryForSelection(); });
+    byId("work-task").addEventListener("change", () => { addingWorkBlock = false; syncWorkEntryForSelection(); });
+    byId("work-date").addEventListener("change", () => { addingWorkBlock = false; syncWorkEntryForSelection(); });
     byId("admin-monitor-project")?.addEventListener("change", renderAdminMonitor);
     byId("task-filter-form").addEventListener("submit", (event) => event.preventDefault());
     ["task-filter-project", "task-filter-discipline", "task-filter-status", "task-filter-assignee", "task-filter-due", "task-filter-record-state"].forEach((id) => byId(id).addEventListener("change", () => { renderTaskFilters(); renderTasks(); }));
+    byId("task-filter-search").addEventListener("input", renderTasks);
+    byId("issue-filter-search").addEventListener("input", renderIssueRegister);
+    byId("register-filter-search").addEventListener("input", renderModelSheetRegister);
     byId("clear-task-filters").addEventListener("click", () => { byId("task-filter-form").reset(); renderTaskFilters(); renderTasks(); });
     [byId("work-start"), byId("work-end")].forEach((input) => input.addEventListener("input", updateDuration));
     document.querySelectorAll(".nav-item").forEach((button) => button.addEventListener("click", () => showView(button.dataset.view)));
