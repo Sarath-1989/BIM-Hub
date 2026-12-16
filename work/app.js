@@ -847,6 +847,34 @@
     }).sort((a, b) => b.actualMinutes - a.actualMinutes || String(a.project.ProjectCode || "").localeCompare(String(b.project.ProjectCode || "")));
   }
 
+  function renderAdminCharts(projectData, projectCode, today) {
+    const hoursChart = byId("project-hours-chart");
+    const statusChart = byId("task-status-chart");
+    const weeklyChart = byId("weekly-hours-chart");
+    if (!hoursChart || !statusChart || !weeklyChart) return;
+    const chartProjects = projectData.slice(0, 8);
+    const highestMinutes = Math.max(1, ...chartProjects.flatMap((item) => [item.plannedMinutes, item.actualMinutes]));
+    hoursChart.innerHTML = chartProjects.length ? `<div class="hours-chart-legend"><span><i class="planned"></i>Planned</span><span><i class="actual"></i>Actual</span></div><div class="hours-chart">${chartProjects.map((item) => `<div class="hours-chart-row"><strong title="${esc(item.project.Title || "")}">${esc(item.project.ProjectCode || item.project.Title || "Project")}</strong><div class="hours-chart-bars"><span class="hours-chart-bar planned" style="width:${Math.round((item.plannedMinutes / highestMinutes) * 100)}%"></span><span class="hours-chart-bar actual" style="width:${Math.round((item.actualMinutes / highestMinutes) * 100)}%"></span></div><small>${esc(formatMinutes(item.actualMinutes))} / ${esc(item.plannedMinutes ? formatMinutes(item.plannedMinutes) : "—")}</small></div>`).join("")}</div>` : `<p class="muted">Add active project tasks to see workload charts.</p>`;
+
+    const tasks = projectData.flatMap((item) => item.tasks);
+    const buckets = [
+      { label: "Completed", color: "#16866b", count: tasks.filter((task) => ["Completed", "Approved"].includes(task.Status)).length },
+      { label: "In progress", color: "#1e9e7b", count: tasks.filter((task) => ["In progress", "Ready for QA/QC", "QA/QC review", "Ready to submit", "Submitted", "Client review", "Revise & resubmit"].includes(task.Status)).length },
+      { label: "Blocked", color: "#c64040", count: tasks.filter((task) => task.Status === "Blocked").length },
+      { label: "Not started", color: "#aab7b1", count: tasks.filter((task) => !task.Status || task.Status === "Not started").length }
+    ].filter((bucket) => bucket.count);
+    const total = buckets.reduce((sum, bucket) => sum + bucket.count, 0);
+    let progress = 0;
+    const stops = buckets.map((bucket) => { const start = progress; progress += (bucket.count / total) * 100; return `${bucket.color} ${start}% ${progress}%`; });
+    statusChart.innerHTML = total ? `<div class="status-chart"><div class="status-donut" style="background:conic-gradient(${stops.join(",")})"><span><strong>${total}</strong>tasks</span></div><div class="status-legend">${buckets.map((bucket) => `<span><i style="background:${bucket.color}"></i>${esc(bucket.label)} <b>${bucket.count}</b></span>`).join("")}</div></div>` : `<p class="muted">No active tasks match this dashboard filter.</p>`;
+
+    const weekStart = toUtcDate(mondayOfWeek(today));
+    const days = Array.from({ length: 5 }, (_, index) => { const date = new Date(weekStart); date.setUTCDate(date.getUTCDate() + index); return dateKey(date); }).filter((day) => day <= today);
+    const dayValues = days.map((day) => ({ day, minutes: workLogTotalMinutes(state.workLogs.filter((entry) => entry.WorkDate === day && (!projectCode || entry.ProjectCode === projectCode))) }));
+    const maximum = Math.max(1, ...dayValues.map((item) => item.minutes));
+    weeklyChart.innerHTML = `<div class="week-chart">${dayValues.map((item) => `<div class="week-chart-day"><strong>${esc(new Intl.DateTimeFormat("en", { weekday: "short", timeZone: "UTC" }).format(toUtcDate(item.day)))}</strong><div class="week-chart-track"><span style="height:${Math.max(item.minutes ? 8 : 0, Math.round((item.minutes / maximum) * 100))}%" title="${esc(formatMinutes(item.minutes))}"></span></div><small>${esc(formatMinutes(item.minutes))}</small></div>`).join("")}</div><p class="chart-caption">Monday to ${esc(today)}${projectCode ? " · filtered project" : " · all current projects"}</p>`;
+  }
+
   function renderAdminMonitor() {
     const staffDashboard = byId("staff-dashboard-content");
     const monitor = byId("admin-monitor");
@@ -882,6 +910,7 @@
     const noDailyLogRows = teamRows.filter((row) => row.noDailyLog);
     const overdueIssues = state.issues.filter((issue) => issue.Status !== "Closed" && issue.DueDate && issue.DueDate < today && (!projectCode || issue.ProjectCode === projectCode));
     byId("admin-monitor-summary").innerHTML = [[formatMinutes(todayMinutes), "Workmanship logged today"], [formatMinutes(weekMinutes), "Workmanship logged this week"], [formatMinutes(currentMonth.actualMinutes), "Workmanship logged this month"], [plannedMinutes ? formatMinutes(plannedMinutes) : "Not set", "Planned task hours"], [String(overdueTasks.length), "Overdue BIM tasks"]].map(([value, label]) => `<div class="monitor-stat"><strong>${esc(value)}</strong><span>${esc(label)}</span></div>`).join("");
+    renderAdminCharts(projectData, projectCode, today);
     const alerts = [
       overdueTasks.length ? { kind: "risk", title: `${overdueTasks.length} overdue task${overdueTasks.length === 1 ? "" : "s"}`, text: "Check task dates, assignees, and recovery action." } : null,
       dueSoonTasks.length ? { kind: "notice", title: `${dueSoonTasks.length} task${dueSoonTasks.length === 1 ? " is" : "s are"} due within 3 days`, text: "Confirm the planned hours, assignee, and delivery status before the due date." } : null,
