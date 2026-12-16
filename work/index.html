@@ -8,7 +8,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@600;700;800&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="./styles.css?v=20261216c" />
+    <link rel="stylesheet" href="./styles.css?v=20261216d" />
     <script src="https://cdn.jsdelivr.net/npm/@azure/msal-browser@3.14.0/lib/msal-browser.min.js"></script>
   </head>
   <body>
@@ -78,6 +78,10 @@
               <div class="status-pill" id="role-badge">Staff</div>
             </div>
             <div class="metrics" id="metrics"></div>
+            <section id="staff-personal-charts" class="staff-personal-charts">
+              <article class="card chart-card"><div class="card-heading"><div><p class="eyebrow">MY WEEK</p><h2>My logged hours</h2></div></div><div id="staff-weekly-hours-chart" class="chart-content"></div></article>
+              <article class="card chart-card"><div class="card-heading"><div><p class="eyebrow">MY TASKS</p><h2>Completed vs pending</h2></div></div><div id="staff-task-chart" class="chart-content"></div></article>
+            </section>
             <div id="staff-dashboard-content" class="content-grid">
               <section class="card work-card">
                 <div class="card-heading"><div><p class="eyebrow">DAILY WORK</p><h2 id="work-entry-heading">Log today’s BIM work</h2><p id="work-entry-help" class="muted work-entry-help">Save work by time block. You can add more than one non-overlapping block for the same task and date.</p></div></div>
@@ -292,6 +296,6 @@
     </div>
 
     <script src="./config.js"></script>
-    <script src="./app.js?v=20261216c"></script>
+    <script src="./app.js?v=20261216d"></script>
   </body>
 </html>
